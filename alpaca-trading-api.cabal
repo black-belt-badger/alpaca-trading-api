@@ -10,6 +10,8 @@ synopsis:       Pure typed reads for Alpaca Trading
 description:    Construct nine validated GET requests and decode synthetic or supplied
                 final responses. Includes a standalone offline caller. No transport.
 category:       Finance
+homepage:       https://github.com/black-belt-badger/alpaca-trading-api#readme
+bug-reports:    https://github.com/black-belt-badger/alpaca-trading-api/issues
 author:         Marek Dudek
 maintainer:     Marek Dudek <marek.dudek@gmail.com>
 copyright:      2026 Marek Dudek
@@ -36,6 +38,10 @@ extra-doc-files:
     CHANGELOG.md
     GUIDE.md
     FIXTURES.md
+
+source-repository head
+  type: git
+  location: https://github.com/black-belt-badger/alpaca-trading-api
 
 library
   exposed-modules:

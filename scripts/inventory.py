@@ -15,7 +15,7 @@ for top in Path(".").iterdir():
         continue
     paths = top.rglob("*") if top.is_dir() else [top]
     for path in paths:
-        if path.is_file():
+        if path.is_file() and not (str(path) == ".github/workflows/ci.yml" and Path(".git").exists()):
             actual[str(path)] += 1
 if actual != expected:
     sys.exit(f"missing or repeated {list(expected - actual)}, unlisted {list(actual - expected)}")

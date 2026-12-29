@@ -1,0 +1,39 @@
+name: Verify the Trading API package
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Offline archive and consumer
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: unshare -Urn true
+      - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d
+        with:
+          ghc-version: '9.10.3'
+          cabal-version: '3.16.1.0'
+          stack-version: '3.11.1'
+          enable-stack: true
+      - name: Fetch and build locked dependencies
+        run: |
+          cabal update
+          cabal install hpack-0.39.6 --ignore-project --install-method=copy --installdir="$RUNNER_TEMP/hpack-bin"
+          echo "$RUNNER_TEMP/hpack-bin" >> "$GITHUB_PATH"
+          stack --system-ghc --no-install-ghc --lock-file=error-on-write build --test --only-dependencies
+          cabal build --only-dependencies --enable-tests
+          # Hackage Haddock uses a separate build plan from the test suite.
+          cabal haddock --haddock-for-hackage
+      - name: Verify the source, archives, and installed consumer
+        run: |
+          source=$(mktemp -d "$RUNNER_TEMP/trading-api-source.XXXXXXXX")
+          git archive HEAD -- . ':!.github/workflows/ci.yml' | tar -xf - -C "$source"
+          cd "$source"
+          bash scripts/verify.sh

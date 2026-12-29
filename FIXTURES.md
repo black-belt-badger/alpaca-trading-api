@@ -3,7 +3,7 @@
 [Guide](GUIDE.md) · [Overview](README.md)
 
 Prepared by the package implementation worker, 2026-12-29.
-All examples were invented for this candidate from the
+All examples were invented for this package from the
 field and validation rules of the dated Trading contract identified in
 the guide. No provider samples, captured records, credentials, legacy
 fixtures or legacy code are included. Original code, guides and synthetic material
@@ -21,25 +21,25 @@ external specifications remain outside that grant.
 There are no fixture files outside these enclosing sources. The following
 SHA-256 inventory also covers code, verification scripts, notices and
 package metadata. Hpack generates the Cabal files and Stack the lock.
-The ledger excludes itself and the checkout-only ignore file. Review
+The ledger excludes itself and the checkout-only ignore file and CI workflow. Review
 changed bytes and record origin and rights before refreshing any entry.
 Run sha256sum on each listed path from the source root and use
 python3 scripts/inventory.py to verify exact membership and hashes.
 
 ```
-6111a8e40f5aaaf3268cff2460b7ac85a3329a1bf9cc729c4d8f327ebc5c0a1a  CHANGELOG.md
+bb921857b572e37446070fdd1d0a4f236f52cbc144b52ae4f738489ec72a19e1  CHANGELOG.md
 c936ada95476b37d6b9905212b8a6726308184449f3f42bf031e044e48740d69  GUIDE.md
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  LICENSE
-68ff1d0e36a3383029944ae2b25c380ab9562c0d47d6e6a05cf207d79ee2c539  README.md
-1834fd553ad289b094c38f509e5da5c1aa069bb33d6010b3693a208003f4072a  alpaca-trading-api.cabal
+7f2936c62352c46d62f5ccec9ae0de75175f6cbfcba5d89fd5fe81f792075a99  README.md
+08b8e5fa7896e60583adccd2cf1c386c979312df2c3175e401ae2721086f855b  alpaca-trading-api.cabal
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  examples/offline-consumer/LICENSE
 05b671ca24664f35918536fd45f95eafe1e85dab82f4ff4d420ef8bb573c5e46  examples/offline-consumer/app/Main.hs
 eea73f97aeab1853189fcaf68063bcfd0ffb2bf7fb431cb709adf48e22668ce5  examples/offline-consumer/offline-consumer.cabal
 88e60dcccc2549ba4c871013624b3bc02c6044c13fca8686ca976e1a1799b0eb  examples/offline-consumer/package.yaml
-8ae49d30f9271a4211ad9412179fabce66d61a0bc34898088c5b7d841aa12e6b  package.yaml
+d52df56cbc2c465a85dff9f22b1093108bc7f881fa4f66e6fd7cfaff843fc0a9  package.yaml
 02156832ad92795b88bb59eb6a1db82fb5f537b308f3ceb0a7d57e29bc2a5383  scripts/documentation.py
 7d863fe854e6b1134474523810e0b9db11f494c5aceee8279e885627b96b7015  scripts/install.sh
-d5b7709d1c30e9d14a1d1e53e407582081f04e6a9861c5361309a184882f5fa8  scripts/inventory.py
+d9f81de5414b9d6fd45d8565e95121dc9b4c5d61a3addea4b1d4af732baae079  scripts/inventory.py
 f9a65f95b625a58cb2c772c93cf8ebc8ed92b2e8da0d3f70eec230df72479a8f  scripts/probes.sh
 26bf31ea9a002bdcbb21dfea00e4f3de5a63ba53b502d7f0a1571568d41a859d  scripts/verify.sh
 4d8debf92d7b7d06f7b15132dbf87d3ea849c2323487d880c5669bb6f9ccb3c2  src/Alpaca/Trading/Account.hs
