@@ -8,7 +8,7 @@ selects an origin, looks up credentials or submits an order.
 Published on [Hackage][release] under the MIT license. The first commit
 (`284958acaa863f670f8418464f0e07451dfa5fc2`) contains the files from the original
 source archive. Its SHA-256 is `f6054a1aacb9462ffc9592e3572ef75ae5f41638ddaa69f787c36f5126f8de8e`.
-The Git checkout adds repository metadata, updated guides and CI.
+The Git checkout also includes post-release maintenance and CI.
 
 [release]: https://hackage.haskell.org/package/alpaca-trading-api-0.1.0.0
 
@@ -24,6 +24,14 @@ bash scripts/verify.sh
 ```
 
 These checks use synthetic data and require no account.
+
+The Demo maintainer verified all nine read operations against a paper account
+on 29 December 2026. The Demo's default walkthrough uses synthetic data.
+The companion Client supports only the paper host.
+
+[Demo walkthrough on Hackage][walk]
+
+[walk]: https://hackage.haskell.org/package/alpaca-trading-demo-0.1.0.0/docs/alpaca-trading-demo/Walkthrough.html
 
 ## License and scope
 

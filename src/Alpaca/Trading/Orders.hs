@@ -7,7 +7,7 @@ import Prelude hiding (until)
 import Control.Monad (unless)
 import Data.Aeson (Value(..), withArray, withObject, withText)
 import Data.Char (isControl, isSeparator)
-import Data.Maybe (catMaybes)
+import Data.Maybe (catMaybes, isNothing)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time (UTCTime, defaultTimeLocale, formatTime)
@@ -51,8 +51,10 @@ boolean b = if b then "true" else "false"
 -- | GET @\/v2\/orders@. Both ID cursors exclude every time bound and each other.
 orders :: OrderFilters -> Either Validation (TradingRead [Order])
 orders f = do
-  let ids = catMaybes [beforeOrderId f, afterOrderId f]
-      times = catMaybes [after f, until f]
+  let validCursor = case catMaybes [beforeOrderId f, afterOrderId f] of
+        [] -> True
+        [cursor] -> opaque cursor && isNothing (after f) && isNothing (until f)
+        _ -> False
       choices = classes f
       member t = opaque t && not (T.any (`elem` (",/" :: String)) t)
   require InvalidFilter $
@@ -62,7 +64,7 @@ orders f = do
     && (choices == ["all"] || all (`elem` assetClasses) choices)
   require InvalidLimit (all (\n -> n >= 1 && n <= 500) (limit f))
   require InvalidSymbols (all member (symbols f))
-  require InvalidCursor (all opaque ids && (null ids || (length ids == 1 && null times)))
+  require InvalidCursor validCursor
   start <- traverse bound (after f)
   end <- traverse bound (until f)
   require InvalidTime (and [a < b | Just a <- [start], Just b <- [end]])

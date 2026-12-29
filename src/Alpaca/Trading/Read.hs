@@ -58,7 +58,7 @@ target r = path r <> case query r of
   [] -> ""
   qs -> "?" <> T.intercalate "&" [k <> "=" <> v | (k,v) <- qs]
 
--- | Optional nonnegative quota hints. None implies retry permission.
+-- | Optional nonnegative quota hints. Never use these hints to authorize a retry.
 data Rates = Rates -- ^ Independent optional counts and reset time.
   { perMinute :: Maybe Word64 -- ^ Advertised requests per minute.
   , remaining :: Maybe Word64 -- ^ Remaining within the advertised limit.
