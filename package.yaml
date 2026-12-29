@@ -1,0 +1,55 @@
+verbatim:
+  cabal-version: "2.2"
+name: alpaca-trading-api
+version: 0.1.0.0
+synopsis: Pure typed reads for Alpaca Trading
+description: |
+  Construct nine validated GET requests and decode synthetic or supplied
+  final responses. Includes a standalone offline caller. No transport.
+category: Finance
+author: Marek Dudek
+maintainer: "Marek Dudek <marek.dudek@gmail.com>"
+copyright: "2026 Marek Dudek"
+license: MIT
+license-file: LICENSE
+tested-with: GHC == 9.10.3
+extra-doc-files:
+- README.md
+- CHANGELOG.md
+- GUIDE.md
+- FIXTURES.md
+extra-source-files:
+- stack.yaml
+- stack.yaml.lock
+- package.yaml
+- examples/offline-consumer/LICENSE
+- examples/offline-consumer/package.yaml
+- examples/offline-consumer/offline-consumer.cabal
+- examples/offline-consumer/app/Main.hs
+- scripts/*.sh
+- scripts/*.py
+dependencies:
+- base >= 4.20 && < 4.21
+- aeson >= 2.2 && < 2.3
+- bytestring >= 0.12 && < 0.13
+- text >= 2.1 && < 2.2
+- time >= 1.12 && < 1.13
+ghc-options: -Wall
+default-extensions:
+- OverloadedStrings
+library:
+  source-dirs: src
+  exposed-modules:
+  - Alpaca.Trading.Account
+  - Alpaca.Trading.Clock
+  - Alpaca.Trading.Assets
+  - Alpaca.Trading.Positions
+  - Alpaca.Trading.Orders
+  - Alpaca.Trading.Decimal
+  - Alpaca.Trading.Read
+tests:
+  contracts:
+    main: Main.hs
+    source-dirs: test
+    dependencies:
+    - alpaca-trading-api
