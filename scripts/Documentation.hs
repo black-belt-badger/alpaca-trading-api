@@ -8,7 +8,7 @@ import qualified Data.ByteString.Lazy as Lazy
 import Data.Char (isAlphaNum)
 import Data.List (sort)
 import qualified Data.Map.Strict as Map
-import Data.Maybe (isJust)
+import Data.Maybe (fromMaybe, isJust)
 import qualified Data.Set as Set
 import qualified Data.Text as Text
 import qualified Data.Text.Encoding as UTF8
@@ -70,7 +70,8 @@ checkDocs checker out root = do
 readSignature :: Text.Text -> Maybe (Text.Text, Text.Text)
 readSignature line = do
   let (raw, annotation) = Text.breakOn " :: " line
-      name = Text.dropAround (`elem` ("[]" :: String)) raw
+      withoutOpening = fromMaybe raw (Text.stripPrefix "[" raw)
+      name = fromMaybe withoutOpening (Text.stripSuffix "]" withoutOpening)
   signature <- Text.stripPrefix " :: " annotation
   if validIdentifier name then Just (name, signature) else Nothing
 
