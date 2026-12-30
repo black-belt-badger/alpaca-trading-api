@@ -50,9 +50,30 @@ library:
   - Alpaca.Trading.Decimal
   - Alpaca.Trading.Read
   - Alpaca.Trading.TradeUpdates
+  - Alpaca.Trading.OrderLifecycle
 tests:
   contracts:
     main: Main.hs
     source-dirs: test
     dependencies:
     - alpaca-trading-api
+  paper-order-lifecycle:
+    main: Main.hs
+    source-dirs: test-lifecycle
+    ghc-options: -threaded
+    when:
+    - condition: flag(synthetic-lifecycle)
+      then:
+        dependencies:
+        - alpaca-trading-api
+        - directory >= 1.3 && < 1.4
+        - filepath >= 1.5 && < 1.6
+        - process >= 1.6 && < 1.7
+        - unix >= 2.8 && < 2.9
+      else:
+        buildable: false
+flags:
+  synthetic-lifecycle:
+    description: Build the isolated in-process paper order lifecycle fixtures
+    manual: true
+    default: false
