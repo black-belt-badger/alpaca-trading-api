@@ -64,7 +64,7 @@ cd "$pkg"
 cmp FIXTURES.md "$root/FIXTURES.md"
 verify_package --markdown
 cp scripts/probes.sh "$out"
-bash scripts/install.sh "$out"
+bash scripts/install.sh "$out" "${pkg#alpaca-trading-api-}"
 # Stack already requests Hoogle for the package. Forwarding --hoogle also breaks index generation.
 "${locked[@]}" haddock --no-haddock-deps
 cabal haddock --offline --haddock-for-hackage
