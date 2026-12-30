@@ -2,14 +2,16 @@
 
 module Main (main) where
 
-import Control.Monad (forM_, unless, void)
+import Control.Monad (forM, forM_, unless, void)
 import Data.Aeson (eitherDecodeStrict', withObject, (.:), (.:?))
 import Data.Aeson.Types (parseEither)
 import qualified Data.ByteString as Bytes
 import Data.List (isPrefixOf)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
-import System.Directory (copyFile, getCurrentDirectory)
+import Distribution.InstalledPackageInfo (installedUnitId, parseInstalledPackageInfo)
+import Distribution.Types.UnitId (unUnitId)
+import System.Directory (getCurrentDirectory)
 import System.Environment (getArgs)
 import System.Exit (die)
 import System.FilePath (isAbsolute, (</>))
@@ -37,15 +39,19 @@ registerDependencies out version = do
   requireLocalStyle raw (unitId library)
   store <- readStore plan (out </> "paths.json")
   selected <- either fail pure (libraryDependencies plan (depends component))
-  let names = map (++ ".conf") (Set.toAscList selected)
-      registration name = store </> "package.db" </> name
   -- Check all selected registrations before copying any into the new database.
-  forM_ names $ \name -> do
-    let path = registration name
+  registrations <- forM (Set.toAscList selected) $ \ident -> do
+    let name = ident ++ ".conf"
+        path = store </> "package.db" </> name
     status <- getSymbolicLinkStatus path
     unless (isRegularFile status) (fail ("Expected regular registration: " ++ path))
-  forM_ names $ \name -> copyFile (registration name) (out </> "package.db" </> name)
-  putStrLn ("Registered " ++ show (length names) ++ " selected library dependencies")
+    bytes <- Bytes.readFile path
+    (_, info) <- either (fail . ((path ++ ": ") ++) . show) pure (parseInstalledPackageInfo bytes)
+    unless (unUnitId (installedUnitId info) == ident) $
+      fail ("Registration unit ID mismatch: " ++ path)
+    pure (name, bytes)
+  forM_ registrations $ \(name, bytes) -> Bytes.writeFile (out </> "package.db" </> name) bytes
+  putStrLn ("Registered " ++ show (length registrations) ++ " selected library dependencies")
 
 -- cabal-origin represents both local and inplace directory sources as Checkout.
 -- The installed replay specifically expects the local library of the extracted package.

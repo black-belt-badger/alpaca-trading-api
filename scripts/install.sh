@@ -10,7 +10,8 @@ cabal path --output-format=json > "$out/paths.json"
 cp dist-newstyle/cache/plan.json "$out/archive-plan.json"
 
 stack --stack-yaml stack-source-checks.yaml --system-ghc --no-install-ghc --lock-file=error-on-write \
-    exec -- runghc -package=aeson -package=cabal-origin -Wall -Werror scripts/InstallPlan.hs "$out" "$version"
+    exec -- runghc -package=aeson -package=cabal-origin -package=Cabal-syntax -Wall -Werror \
+    scripts/InstallPlan.hs "$out" "$version"
 ghc-pkg --package-db="$db" recache
 ghc-pkg --no-user-package-db --package-db="$db" check
 
