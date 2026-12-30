@@ -71,7 +71,11 @@ cabal haddock --offline --haddock-for-hackage
 cp "dist-newstyle/$pkg-docs.tar.gz" "$out"
 tar xzf "$out/$pkg-docs.tar.gz" -C "$out"
 tar tzf "$out/$pkg-docs.tar.gz" > "$out/docs.members"
-python3 scripts/documentation.py "$out" .stack-work/dist/*/*/doc/html/alpaca-trading-api
+docs_stack=("${locked[@]}" --stack-yaml stack-source-checks.yaml)
+docs_tools=$("${docs_stack[@]}" path --snapshot-install-root)
+"${docs_stack[@]}" exec -- runghc -package=xml-conduit -package=temporary -Wall -Werror \
+    scripts/Documentation.hs "$docs_tools/bin/haddock-bundles" "$out" \
+    "$out/$pkg-docs" .stack-work/dist/*/*/doc/html/alpaca-trading-api
 cd "$out"
 sha256sum -c source.sha256
 sha256sum "$pkg-docs.tar.gz" > docs.sha256
