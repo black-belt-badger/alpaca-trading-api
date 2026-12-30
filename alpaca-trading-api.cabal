@@ -23,16 +23,19 @@ tested-with:
 extra-source-files:
     stack.yaml
     stack.yaml.lock
+    stack-source-checks.yaml
+    stack-source-checks.yaml.lock
     package.yaml
     examples/offline-consumer/LICENSE
     examples/offline-consumer/package.yaml
     examples/offline-consumer/offline-consumer.cabal
     examples/offline-consumer/app/Main.hs
+    scripts/check-source.sh
     scripts/install.sh
     scripts/probes.sh
     scripts/verify.sh
+    scripts/Inventory.hs
     scripts/documentation.py
-    scripts/inventory.py
 extra-doc-files:
     README.md
     CHANGELOG.md

@@ -40,13 +40,16 @@ metadata() (
 )
 
 verify_package() {
-    python3 scripts/inventory.py
+    bash scripts/check-source.sh
+    if [[ ${1:-} == --markdown ]]; then
+        bash scripts/check-source.sh --markdown
+    fi
     metadata . alpaca-trading-api
     metadata examples/offline-consumer offline-consumer
     "${locked[@]}" test --ghc-options=-Werror
     cabal build --offline --enable-tests --ghc-options=-Werror
     cabal test --offline --enable-tests --ghc-options=-Werror --test-show-details=direct
-    python3 scripts/inventory.py
+    bash scripts/check-source.sh
 }
 
 verify_package
@@ -59,7 +62,7 @@ tar tzf "$pkg.tar.gz" > source.members
 tar xzf "$pkg.tar.gz"
 cd "$pkg"
 cmp FIXTURES.md "$root/FIXTURES.md"
-verify_package
+verify_package --markdown
 cp scripts/probes.sh "$out"
 bash scripts/install.sh "$out"
 # Stack already requests Hoogle for the package. Forwarding --hoogle also breaks index generation.
