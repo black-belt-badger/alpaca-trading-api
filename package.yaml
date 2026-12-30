@@ -22,12 +22,15 @@ extra-doc-files:
 extra-source-files:
 - stack.yaml
 - stack.yaml.lock
+- stack-source-checks.yaml
+- stack-source-checks.yaml.lock
 - package.yaml
 - examples/offline-consumer/LICENSE
 - examples/offline-consumer/package.yaml
 - examples/offline-consumer/offline-consumer.cabal
 - examples/offline-consumer/app/Main.hs
 - scripts/*.sh
+- scripts/Inventory.hs
 - scripts/*.py
 dependencies:
 - base >= 4.20 && < 4.21
