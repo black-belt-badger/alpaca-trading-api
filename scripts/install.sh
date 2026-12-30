@@ -2,37 +2,16 @@
 # Run from the extracted archive after cabal test, inside verify.sh.
 set -euo pipefail
 out=$1
+version=$2
 db=$out/package.db
 prefix=$out/installed
 ghc-pkg init "$db"
 cabal path --output-format=json > "$out/paths.json"
 cp dist-newstyle/cache/plan.json "$out/archive-plan.json"
 
-# Only register the library dependencies actually selected in this plan.
-python3 - "$out" <<'PY'
-import json
-from pathlib import Path
-import shutil
-import sys
-
-out = Path(sys.argv[1])
-store = Path(json.loads((out / 'paths.json').read_text())['compiler']['store-path'])
-plan = json.loads((out / 'archive-plan.json').read_text())['install-plan']
-units = {p['id']: p for p in plan}
-lib, = [p for p in plan if p['pkg-name'] == 'alpaca-trading-api' and p['component-name'] == 'lib']
-if lib['style'] != 'local' or Path(lib['pkg-src']['path']).resolve() != Path.cwd():
-    sys.exit('wrong library origin')
-pending = list(lib['depends'])
-seen = set()
-while pending:
-    key = pending.pop()
-    unit = units[key]
-    if key in seen or unit['type'] == 'pre-existing':
-        continue
-    seen.add(key)
-    shutil.copy(store / 'package.db' / (key + '.conf'), out / 'package.db')
-    pending.extend(unit['depends'])
-PY
+stack --stack-yaml stack-source-checks.yaml --system-ghc --no-install-ghc --lock-file=error-on-write \
+    exec -- runghc -package=aeson -package=cabal-origin -package=Cabal-syntax -Wall -Werror \
+    scripts/InstallPlan.hs "$out" "$version"
 ghc-pkg --package-db="$db" recache
 ghc-pkg --no-user-package-db --package-db="$db" check
 

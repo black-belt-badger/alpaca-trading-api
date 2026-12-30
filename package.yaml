@@ -32,6 +32,7 @@ extra-source-files:
 - scripts/*.sh
 - scripts/Inventory.hs
 - scripts/Documentation.hs
+- scripts/InstallPlan.hs
 dependencies:
 - base >= 4.20 && < 4.21
 - aeson >= 2.2.1 && < 2.3
