@@ -21,6 +21,7 @@ build-type:     Simple
 tested-with:
     GHC == 9.10.3
 extra-source-files:
+    .python-guard.jsonl
     stack.yaml
     stack.yaml.lock
     stack-source-checks.yaml
@@ -30,6 +31,7 @@ extra-source-files:
     examples/offline-consumer/package.yaml
     examples/offline-consumer/offline-consumer.cabal
     examples/offline-consumer/app/Main.hs
+    scripts/check-python.sh
     scripts/check-source.sh
     scripts/install.sh
     scripts/probes.sh

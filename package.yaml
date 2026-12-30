@@ -20,6 +20,7 @@ extra-doc-files:
 - GUIDE.md
 - FIXTURES.md
 extra-source-files:
+- .python-guard.jsonl
 - stack.yaml
 - stack.yaml.lock
 - stack-source-checks.yaml

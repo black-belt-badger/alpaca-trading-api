@@ -241,3 +241,17 @@ the separately recorded review digest before relying on any replay.
 For intentional edits regenerate both Cabal files with `hpack --force` in
 their package directories and update the reviewed inventory as described
 in [the ledger](FIXTURES.md). Keep all build products out of the source set.
+
+### Python guard
+
+CI checks the Git index and freshly built Cabal and Stack source distributions
+against the empty policy in `.python-guard.jsonl`. To reproduce the check from
+a clean checkout, set `BASE` to the full target commit and `OUT` to a fresh
+absolute directory outside the checkout.
+
+```sh
+cabal sdist --output-directory="$OUT/cabal"
+stack --system-ghc --no-install-ghc --lock-file=error-on-write sdist . --tar-dir "$OUT/stack"
+archive=alpaca-trading-api-0.1.0.0.tar.gz
+bash scripts/check-python.sh "$BASE" "$OUT/cabal/$archive" "$OUT/stack/$archive"
+```
