@@ -11,21 +11,19 @@ import Alpaca.Trading.Decimal (Decimal, decimalText)
 import Alpaca.Trading.Internal (TradingRead(Get))
 import Alpaca.Trading.Orders (Order, filledAvgPrice, filledQty, order, orderId, orderStatus, updatedAt)
 import Alpaca.Trading.Read (Presence(..), Token(..))
+import qualified Alpaca.Trading.StrictJSON as StrictJSON
 import Alpaca.Trading.Wire (amount, instant, validUUID)
 import Control.Monad (guard)
+import Data.Bifunctor (first)
 import Data.Aeson (Value(..))
-import Data.Aeson.Decoding (toEitherValue)
-import Data.Aeson.Decoding.Text (textToTokens)
-import Data.Aeson.Decoding.Tokens
 import qualified Data.Aeson.KeyMap as KM
 import Data.Aeson.Types (parseMaybe)
 import qualified Data.ByteString as B
 import Data.Char (isControl, isSeparator)
 import Data.Foldable (toList)
-import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as T
-import Data.Text.Encoding (decodeUtf8', encodeUtf8)
+import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime)
 
 -- | Redacted wire failures.
@@ -72,42 +70,19 @@ data Snapshot = Snapshot
 
 -- | The inclusive size limit for an assembled message.
 messageBytes :: Int
-messageBytes = 64 * 1024
+messageBytes = StrictJSON.messageBytes
 
 -- | Decode once as UTF-8. Reject duplicate keys after unescaping, even
 -- for ignored objects. The envelope counts as depth one.
 decodeMessage :: B.ByteString -> Either MessageError Message
-decodeMessage bytes
-  | B.length bytes > messageBytes = Left MessageTooLarge
-  | otherwise = do
-      input <- either (const (Left InvalidUtf8)) Right (decodeUtf8' bytes)
-      let tokens = textToTokens input
-      checkTokens 0 tokens >>= requireEnd
-      (value, _) <- either (const (Left MalformedJson)) Right (toEitherValue tokens)
-      project value
+decodeMessage bytes = first messageError (StrictJSON.decodeBounded bytes) >>= project
   where
-    requireEnd end
-      | T.all (`elem` (" \t\r\n" :: String)) end = Right ()
-      | otherwise = Left MalformedJson
-
-checkTokens :: Int -> Tokens k e -> Either MessageError k
-checkTokens depth tokens = case tokens of
-  TkLit _ next -> Right next
-  TkText _ next -> Right next
-  TkNumber _ next -> Right next
-  TkErr _ -> Left MalformedJson
-  TkArrayOpen xs -> enter >> items xs
-  TkRecordOpen xs -> enter >> pairs Set.empty xs
-  where
-    enter = if depth < 16 then Right () else Left JsonTooDeep
-    items (TkArrayEnd next) = Right next
-    items (TkItem item) = checkTokens (depth + 1) item >>= items
-    items (TkArrayErr _) = Left MalformedJson
-    pairs _ (TkRecordEnd next) = Right next
-    pairs keys (TkPair key value)
-      | Set.member key keys = Left DuplicateKey
-      | otherwise = checkTokens (depth + 1) value >>= pairs (Set.insert key keys)
-    pairs _ (TkRecordErr _) = Left MalformedJson
+    messageError failure = case failure of
+      StrictJSON.MessageTooLarge -> MessageTooLarge
+      StrictJSON.InvalidUtf8 -> InvalidUtf8
+      StrictJSON.JsonTooDeep -> JsonTooDeep
+      StrictJSON.DuplicateKey -> DuplicateKey
+      StrictJSON.MalformedJson -> MalformedJson
 
 project :: Value -> Either MessageError Message
 project (Object envelope) = case (KM.lookup "stream" envelope, KM.lookup "action" envelope, KM.lookup "data" envelope) of

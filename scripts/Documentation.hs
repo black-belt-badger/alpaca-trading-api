@@ -34,7 +34,7 @@ main = do
     _ -> die "Usage: Documentation.hs HADDOCK_BUNDLES OUTPUT CABAL_DOCS STACK_DOCS"
 
 publicModules :: [Text.Text]
-publicModules = ["Account", "Assets", "Clock", "Decimal", "Orders", "Positions", "Read", "TradeUpdates"]
+publicModules = ["Account", "Assets", "Clock", "Decimal", "OrderLifecycle", "Orders", "Positions", "Read", "TradeUpdates"]
 
 checkDocs :: FilePath -> FilePath -> FilePath -> IO ()
 checkDocs checker out root = do
@@ -43,8 +43,8 @@ checkDocs checker out root = do
       signatures = [entry | line <- hoogle, Just entry <- [readSignature line]]
       expected = Map.fromList signatures
   require (sort modules == publicModules) (root ++ ": wrong Hoogle modules")
-  require (length signatures == 188 && Map.size expected == 188)
-    (root ++ ": expected 188 distinct Hoogle signatures")
+  require (length signatures == 248 && Map.size expected == 248)
+    (root ++ ": expected 248 distinct Hoogle signatures")
   withTempDirectory out "doc-links-" $ \stage -> do
     -- Check the packaged pages in a separate tree. The raw Haddock outputs
     -- link to the source license, so stage that file beside the guides.
@@ -65,7 +65,7 @@ checkDocs checker out root = do
   TextIO.writeFile (out </> "Signatures.hs") (Text.unlines (imports ++ written))
   withCurrentDirectory out $
     callProcess "ghc" (compilerArgs out ++ ["-fno-code", "Signatures.hs"])
-  putStrLn ("PASS 188 signatures and public anchors in " ++ root)
+  putStrLn ("PASS 248 signatures and public anchors in " ++ root)
 
 readSignature :: Text.Text -> Maybe (Text.Text, Text.Text)
 readSignature line = do
