@@ -11,9 +11,10 @@ import Alpaca.Trading.Decimal (Decimal, decimalText)
 import Alpaca.Trading.Internal (TradingRead(Get))
 import Alpaca.Trading.Orders (Order, filledAvgPrice, filledQty, order, orderId, orderStatus, updatedAt)
 import Alpaca.Trading.Read (Presence(..), Token(..))
-import Alpaca.Trading.StrictJSON (MessageError(..), decodeBounded, messageBytes)
+import qualified Alpaca.Trading.StrictJSON as StrictJSON
 import Alpaca.Trading.Wire (amount, instant, validUUID)
 import Control.Monad (guard)
+import Data.Bifunctor (first)
 import Data.Aeson (Value(..))
 import qualified Data.Aeson.KeyMap as KM
 import Data.Aeson.Types (parseMaybe)
@@ -24,6 +25,11 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime)
+
+-- | Redacted wire failures.
+data MessageError = MessageTooLarge | InvalidUtf8 | JsonTooDeep | DuplicateKey
+                  | MalformedJson | MalformedEnvelope
+  deriving (Eq, Show)
 
 -- | A control, an attributable account update, or an ignorable stream.
 -- A malformed control is represented within its own variant so the
@@ -62,9 +68,21 @@ data Snapshot = Snapshot
   , snapshotTime :: UTCTime
   } deriving Eq
 
--- | Decode one bounded, duplicate-free trade-update message.
+-- | The inclusive size limit for an assembled message.
+messageBytes :: Int
+messageBytes = StrictJSON.messageBytes
+
+-- | Decode once as UTF-8. Reject duplicate keys after unescaping, even
+-- for ignored objects. The envelope counts as depth one.
 decodeMessage :: B.ByteString -> Either MessageError Message
-decodeMessage bytes = decodeBounded bytes >>= project
+decodeMessage bytes = first messageError (StrictJSON.decodeBounded bytes) >>= project
+  where
+    messageError failure = case failure of
+      StrictJSON.MessageTooLarge -> MessageTooLarge
+      StrictJSON.InvalidUtf8 -> InvalidUtf8
+      StrictJSON.JsonTooDeep -> JsonTooDeep
+      StrictJSON.DuplicateKey -> DuplicateKey
+      StrictJSON.MalformedJson -> MalformedJson
 
 project :: Value -> Either MessageError Message
 project (Object envelope) = case (KM.lookup "stream" envelope, KM.lookup "action" envelope, KM.lookup "data" envelope) of

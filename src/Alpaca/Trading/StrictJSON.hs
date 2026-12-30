@@ -1,5 +1,5 @@
 -- | Shared bounds and duplicate-key checking before object projection.
-module Alpaca.Trading.StrictJSON (MessageError(..), messageBytes, decodeBounded) where
+module Alpaca.Trading.StrictJSON (DecodeError(..), messageBytes, decodeBounded) where
 
 import Data.Aeson (Value)
 import Data.Aeson.Decoding (toEitherValue)
@@ -10,17 +10,14 @@ import qualified Data.Set as Set
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeUtf8')
 
--- | Redacted wire failures.
-data MessageError = MessageTooLarge | InvalidUtf8 | JsonTooDeep | DuplicateKey
-                  | MalformedJson | MalformedEnvelope
-  deriving (Eq, Show)
+data DecodeError = MessageTooLarge | InvalidUtf8 | JsonTooDeep | DuplicateKey | MalformedJson
 
 -- | The inclusive size limit for an assembled message.
 messageBytes :: Int
 messageBytes = 64 * 1024
 
 -- The envelope counts as depth one.
-decodeBounded :: B.ByteString -> Either MessageError Value
+decodeBounded :: B.ByteString -> Either DecodeError Value
 decodeBounded bytes
   | B.length bytes > messageBytes = Left MessageTooLarge
   | otherwise = do
@@ -33,7 +30,7 @@ decodeBounded bytes
       | T.all (`elem` (" \t\r\n" :: String)) end = Right ()
       | otherwise = Left MalformedJson
 
-checkTokens :: Int -> Tokens k e -> Either MessageError k
+checkTokens :: Int -> Tokens k e -> Either DecodeError k
 checkTokens depth tokens = case tokens of
   TkLit _ next -> Right next
   TkText _ next -> Right next

@@ -40,13 +40,16 @@ metadata() (
 )
 
 verify_package() {
-    python3 scripts/inventory.py
+    bash scripts/check-source.sh
+    if [[ ${1:-} == --markdown ]]; then
+        bash scripts/check-source.sh --markdown
+    fi
     metadata . alpaca-trading-api
     metadata examples/offline-consumer offline-consumer
     "${locked[@]}" test --ghc-options=-Werror
     cabal build --offline --enable-tests --ghc-options=-Werror
     cabal test --offline --enable-tests --ghc-options=-Werror --test-show-details=direct
-    python3 scripts/inventory.py
+    bash scripts/check-source.sh
 }
 
 verify_package
@@ -59,16 +62,20 @@ tar tzf "$pkg.tar.gz" > source.members
 tar xzf "$pkg.tar.gz"
 cd "$pkg"
 cmp FIXTURES.md "$root/FIXTURES.md"
-verify_package
+verify_package --markdown
 cp scripts/probes.sh "$out"
-bash scripts/install.sh "$out"
+bash scripts/install.sh "$out" "${pkg#alpaca-trading-api-}"
 # Stack already requests Hoogle for the package. Forwarding --hoogle also breaks index generation.
 "${locked[@]}" haddock --no-haddock-deps
 cabal haddock --offline --haddock-for-hackage
 cp "dist-newstyle/$pkg-docs.tar.gz" "$out"
 tar xzf "$out/$pkg-docs.tar.gz" -C "$out"
 tar tzf "$out/$pkg-docs.tar.gz" > "$out/docs.members"
-python3 scripts/documentation.py "$out" .stack-work/dist/*/*/doc/html/alpaca-trading-api
+docs_stack=("${locked[@]}" --stack-yaml stack-source-checks.yaml)
+docs_tools=$("${docs_stack[@]}" path --snapshot-install-root)
+"${docs_stack[@]}" exec -- runghc -package=xml-conduit -package=temporary -Wall -Werror \
+    scripts/Documentation.hs "$docs_tools/bin/haddock-bundles" "$out" \
+    "$out/$pkg-docs" .stack-work/dist/*/*/doc/html/alpaca-trading-api
 cd "$out"
 sha256sum -c source.sha256
 sha256sum "$pkg-docs.tar.gz" > docs.sha256

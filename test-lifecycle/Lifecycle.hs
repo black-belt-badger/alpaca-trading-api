@@ -563,10 +563,10 @@ applySingle key (Just candidate@(Candidate _ uid proof)) l
         | replaces proof == Nothing && replacedBy proof == Nothing
         , maybe True (`compatible` proof) existing
         , status `elem` [Accepted, PendingNew, New, PartiallyFilled, Filled, Canceled, Expired, Rejected] ->
-          let owner = case existing of
+          let authorityOwner = case existing of
                 Just e | targetLock e /= Nothing, not (closed status) -> Nothing
                 _ -> Just key
-              confirmed = confirm owner uid proof (closed status) (install key uid l)
+              confirmed = confirm authorityOwner uid proof (closed status) (install key uid l)
               -- Once a mutation has a marker, only its own reconciliation
               -- can release its conservative target charge.
               charged = case existing of

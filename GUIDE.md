@@ -200,25 +200,38 @@ and stage documentation separately before sharing.
 ## Reproduce the package checks
 
 Use Linux with unprivileged user and network namespaces, procfs, Bash,
-util-linux, coreutils, awk, grep, tar and Python 3.10+. Use GHC 9.10.3 with
+util-linux, coreutils, awk, grep, tar and cmark-gfm. Use GHC 9.10.3 with
 Haddock and Cabal Simple, Stack 3.11.1 with the shipped LTS 24.67 lock,
 Hpack 0.39.6 and cabal-install 3.16.1.0. Supply prepared Stack and Cabal
-caches for this manifest including tests. Set STACK_ROOT and CABAL_DIR if
+caches for this manifest including tests. Before disconnecting, prepare
+the source check tools with the shipped `stack-source-checks.yaml` plan.
+
+```bash
+stack --stack-yaml stack-source-checks.yaml --system-ghc --no-install-ghc \
+  --lock-file=error-on-write build --no-copy-bins archive-inventory haddock-bundles cabal-origin
+```
+
+Set STACK_ROOT and CABAL_DIR if
 outside the home directory. Choose an absolute writable executable TMPDIR
 outside the clean source tree with room for retained builds.
 
 Run `bash scripts/verify.sh` from the source root. The script starts a
 network namespace, verifies only loopback exists with no external routes,
 and clears inherited application settings. It needs no active interface.
-It checks both Hpack outputs and cabal check, runs locked Stack with
+It checks the source inventory with the pinned Haskell checker before
+and after each build and validates local Markdown links in the fresh
+Cabal extract. It checks both Hpack outputs and cabal check, runs locked Stack with
 -Werror and offline Cabal build/test, then repeats from cabal sdist.
-It copies only selected library registrations into an isolated database
+The pinned Cabal plan reader verifies the library origin in the extracted
+source and copies only selected library registrations into an isolated database
 beside GHC's global packages, installs the extracted library with Cabal
 Simple, binds the copied consumer to that unit and runs it from an empty
 directory. Compile-fail logs must identify the expected failure after a
 positive control. Stack builds local HTML and Hoogle without dependency
-docs. External links can be absent offline. Cabal builds Hackage-format
-docs. The script checks shipped guides, public anchors and signatures.
+docs. Cabal builds Hackage-format docs. The Haskell verifier checks both
+outputs against the installed library and runs the packaged guide example
+offline. The pinned Haddock tool checks local links and anchors in a
+temporary copy of each output.
 
 The printed evidence directory retains source and doc hashes, package plans,
 member lists, unit registration and installed binaries. Replay the caller
