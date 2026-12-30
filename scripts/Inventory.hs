@@ -5,7 +5,10 @@ import Data.List (stripPrefix)
 import System.Directory (doesPathExist, listDirectory)
 import System.Exit (exitFailure)
 import System.FilePath.Posix ((</>))
-import System.IO (IOMode(ReadMode), hGetContents', hSetEncoding, stderr, utf8, withFile)
+import System.IO
+  ( IOMode(ReadMode), hGetContents', hSetEncoding, hSetNewlineMode
+  , stderr, universalNewlineMode, utf8, withFile
+  )
 import System.Posix.Files (getSymbolicLinkStatus, isDirectory, isRegularFile)
 import Verification.Archive.Inventory
   ( Expected(..), Member(..), compareInventory, parseSHA256, renderReport
@@ -16,6 +19,7 @@ main :: IO ()
 main = do
   ledger <- withFile "FIXTURES.md" ReadMode $ \handle -> do
     hSetEncoding handle utf8
+    hSetNewlineMode handle universalNewlineMode
     hGetContents' handle
   let expected = [entry | Just entry <- map ledgerEntry (lines ledger)]
   checkout <- doesPathExist ".git"
