@@ -126,4 +126,5 @@ orderQueries = do
   forM_ [f{beforeOrderId=Just "x"}, f{afterOrderId=Just "x"}] $ \cursor -> do
     refuse InvalidCursor (orders cursor{after=Just a})
     refuse InvalidCursor (orders cursor{until=Just b})
+    refuse InvalidCursor (orders cursor{after=Just "yesterday"})
   refuse InvalidCursor (orders f{beforeOrderId=Just "x",afterOrderId=Just "x"})

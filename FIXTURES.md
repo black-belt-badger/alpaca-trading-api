@@ -26,11 +26,13 @@ changed bytes and record origin and rights before refreshing any entry.
 Run sha256sum on each listed path from the source root and use
 python3 scripts/inventory.py to verify exact membership and hashes.
 
+The post-release cursor regression adds an invented invalid time bound.
+
 ```
 bb921857b572e37446070fdd1d0a4f236f52cbc144b52ae4f738489ec72a19e1  CHANGELOG.md
-c936ada95476b37d6b9905212b8a6726308184449f3f42bf031e044e48740d69  GUIDE.md
+20b5bdecbeffc5b2b1f1eef54c922612addc4ed28ffb7e977fef6e466480806f  GUIDE.md
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  LICENSE
-7f2936c62352c46d62f5ccec9ae0de75175f6cbfcba5d89fd5fe81f792075a99  README.md
+5dc086d3c32b6349d23d21580e28741dbb583c7b43a968fc3f4c6fbb39663d57  README.md
 08b8e5fa7896e60583adccd2cf1c386c979312df2c3175e401ae2721086f855b  alpaca-trading-api.cabal
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  examples/offline-consumer/LICENSE
 05b671ca24664f35918536fd45f95eafe1e85dab82f4ff4d420ef8bb573c5e46  examples/offline-consumer/app/Main.hs
@@ -47,12 +49,12 @@ f9a65f95b625a58cb2c772c93cf8ebc8ed92b2e8da0d3f70eec230df72479a8f  scripts/probes
 8d9b4cc7e9d07faa0be3204f761217623c1be0011da28ea445a830ee582829f9  src/Alpaca/Trading/Clock.hs
 e7a7559e4ce1df56d7a5dbe8e0b3a712f8d7bbe130e8ca423f522f321a6aa0aa  src/Alpaca/Trading/Decimal.hs
 40ed844dc9121c518d49840254b307a305edbebdc7f3a38770d3376a44c69664  src/Alpaca/Trading/Internal.hs
-de8aa69f7271006c0d2d6a0aaaf6aca700f0562735e9ba72bbc1a28584965027  src/Alpaca/Trading/Orders.hs
+a1494d0de7bcb29d857c19d59a38ac5debfe4b7b804547e176f3937746bb11a7  src/Alpaca/Trading/Orders.hs
 2d5ac915bc225d8aacda3dbb3e77cd5bae3e972cfeba6f24dc88e8e31f74885f  src/Alpaca/Trading/Positions.hs
-3be97349f85b14344badee74a337c215a31fd18ec47818ee8d27beef9768f243  src/Alpaca/Trading/Read.hs
+a6e36885263e68663855fbabea9357afd8b6f30a4e709b2d92e3ff6079339c45  src/Alpaca/Trading/Read.hs
 35265f76274352cebc48effb852aee60d1ceee2878a5b0ec5945f50b75d6c3eb  src/Alpaca/Trading/Wire.hs
 a9a1668cb5a553b20f97cbc14a654ae7015d2ea36feaac7a3edf528f11dcebf0  stack.yaml
 406cfa57ffb3de7602256148e5105bd78ab13304a8de11e6b8c91f67c26b7a18  stack.yaml.lock
 055ee31295ae115bb2556584a28d1c427617d428d48443be1e10a243c3053e6c  test/Main.hs
-4f0c35fc81df933c0d5f62b85d01c788851c48346bfef78b7e05958987c4aafe  test/Requests.hs
+5772ded4183e72690401ba48e1b1f8b143ba92245101c4b97f9ac51044ac8904  test/Requests.hs
 ```

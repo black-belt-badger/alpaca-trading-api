@@ -154,9 +154,11 @@ The companion alpaca-trading-client repeats the allowlist check, verifies
 paper TLS, bounds time and size, protects credentials and rejects redirects.
 Use alpaca-trading-demo for the offline walkthrough.
 Do not log identifiers, queries, bodies, headers, balances or raw exceptions.
-There is no opt-in here. All selections are offline only. None has been
-observed on paper, including lookups that a later check might skip for missing
-identifiers. Paper simulations cannot establish live execution quality.
+This library is pure. The Demo maintainer verified all nine read operations
+against a paper account on 29 December 2026 using selected inputs. The
+walkthrough and package tests use synthetic data. Other filter and lookup
+choices remain unverified. Paper simulation cannot establish live execution
+quality.
 All other operations, including wallets, mutations and streams, are excluded.
 
 ## Install from source archives
@@ -164,7 +166,7 @@ All other operations, including wallets, mutations and streams, are excluded.
 This independent project is not affiliated with or endorsed by Alpaca.
 See the [MIT license](LICENSE) for original project material. Use verified
 0.1.0.0 source archives supplied together, with the prepared caches and
-tool versions below. No registry release is assumed. In a fresh directory
+tool versions below. This procedure uses local archives. In a fresh directory
 inside a loopback-only environment without credentials, set ARCHIVES to
 the absolute archive directory. Check all SHA-256 values against a trusted
 manifest before unpacking. Use one offline-consumer at a time.
