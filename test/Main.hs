@@ -17,6 +17,7 @@ import Alpaca.Trading.Orders
 import Alpaca.Trading.Positions
 import Alpaca.Trading.Read
 import Requests
+import TradeUpdates (tradeUpdateTests)
 
 assert :: String -> Bool -> IO ()
 assert label = flip unless (fail label)
@@ -291,6 +292,7 @@ rateCases = do
 
 main :: IO ()
 main = do
+  tradeUpdateTests
   requests
   accountCases
   clockCases

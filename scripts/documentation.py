@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 
 out, stack_docs = map(Path, sys.argv[1:])
 docs = out / "alpaca-trading-api-0.1.0.0-docs"
-modules = "Account Assets Clock Decimal Orders Positions Read".split()
+modules = "Account Assets Clock Decimal Orders Positions Read TradeUpdates".split()
 imports = """module Signatures where
 import Prelude hiding (until)
 import Data.Text (Text)
@@ -22,7 +22,7 @@ def check_docs(root):
     if sorted(re.findall(r"^module Alpaca.Trading.(\w+)$", hoogle, re.M)) != modules:
         sys.exit("wrong Hoogle modules")
     signatures = re.findall(r"^\[?(\w+)\]? :: (.*)$", hoogle, re.M)
-    if len(signatures) != 157:
+    if len(signatures) != 188:
         sys.exit(f"unexpected Hoogle count {len(signatures)}")
     expected = dict(signatures)
     found = set()
