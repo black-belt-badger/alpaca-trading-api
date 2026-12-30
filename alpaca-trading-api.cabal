@@ -35,7 +35,7 @@ extra-source-files:
     scripts/probes.sh
     scripts/verify.sh
     scripts/Inventory.hs
-    scripts/documentation.py
+    scripts/Documentation.hs
 extra-doc-files:
     README.md
     CHANGELOG.md

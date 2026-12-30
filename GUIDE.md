@@ -227,8 +227,10 @@ beside GHC's global packages, installs the extracted library with Cabal
 Simple, binds the copied consumer to that unit and runs it from an empty
 directory. Compile-fail logs must identify the expected failure after a
 positive control. Stack builds local HTML and Hoogle without dependency
-docs. External links can be absent offline. Cabal builds Hackage-format
-docs. The script checks shipped guides, public anchors and signatures.
+docs. Cabal builds Hackage-format docs. The Haskell verifier checks both
+outputs against the installed library and runs the packaged guide example
+offline. The pinned Haddock tool checks local links and anchors in a
+temporary copy of each output.
 
 The printed evidence directory retains source and doc hashes, package plans,
 member lists, unit registration and installed binaries. Replay the caller
