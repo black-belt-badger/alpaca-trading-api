@@ -159,7 +159,13 @@ against a paper account on 29 December 2026 using selected inputs. The
 walkthrough and package tests use synthetic data. Other filter and lookup
 choices remain unverified. Paper simulation cannot establish live execution
 quality.
-All other operations, including wallets, mutations and streams, are excluded.
+The candidate also exposes the pure `Alpaca.Trading.TradeUpdates` decoder for
+assembled synthetic JSON messages. It bounds byte length and JSON depth,
+rejects invalid UTF-8 and duplicate keys, and uses the existing sparse Order
+projection. The enclosing order UUID is the only attribution key. Execution
+amounts remain separate from cumulative fields. The module supplies exact
+decimal comparison and a completeness check for reconciliation. It opens
+no sockets. Wallets and mutations are outside the package scope.
 
 ## Install from source archives
 

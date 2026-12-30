@@ -31,7 +31,8 @@ extra-source-files:
 - scripts/*.py
 dependencies:
 - base >= 4.20 && < 4.21
-- aeson >= 2.2 && < 2.3
+- aeson >= 2.2.1 && < 2.3
+- containers >= 0.7 && < 0.8
 - bytestring >= 0.12 && < 0.13
 - text >= 2.1 && < 2.2
 - time >= 1.12 && < 1.13
@@ -48,6 +49,7 @@ library:
   - Alpaca.Trading.Orders
   - Alpaca.Trading.Decimal
   - Alpaca.Trading.Read
+  - Alpaca.Trading.TradeUpdates
 tests:
   contracts:
     main: Main.hs

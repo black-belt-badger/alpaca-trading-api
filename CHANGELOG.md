@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+Add the bounded pure JSON projection for synthetic paper order-update replay.
+
 ## 0.1.0.0 (29 December 2026)
 
 Initial account, US clock, asset, open position and order reads.
