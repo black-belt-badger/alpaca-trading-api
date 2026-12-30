@@ -10,9 +10,12 @@ import Control.Monad (forM_, unless, void, when)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString.Char8 as B
 import Data.List (isInfixOf)
+import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
 import Fixtures
+import qualified Journal
+import qualified Ledger
 import Lifecycle
 import Peer
 import System.Directory (getTemporaryDirectory, removePathForcibly)
@@ -20,6 +23,7 @@ import System.Environment (getArgs, getExecutablePath)
 import System.Exit (ExitCode(..))
 import System.FilePath ((</>))
 import System.IO (hFlush, hGetLine, stdout)
+import System.Posix.Process (exitImmediately)
 import System.Posix.Temp (mkdtemp)
 import System.Process
 import Text.Read (readMaybe)
@@ -31,6 +35,7 @@ main = do
   case args of
     [] -> scratch suite
     ["--ownership-fixture", path] -> ownershipChild path
+    ["--interrupted-read-fixture", path, label] -> interruptedReadChild path label
     ["--negative-probe", verb] -> scratch (mutatedSender verb)
     _ -> fail "expected an isolated fixture invocation"
   where
@@ -667,6 +672,23 @@ ownershipChild path = do
     void (write c allow Execute (fst buy) (snd buy) (atBoundary BeforeCall atMarker))
   fail "ownership fixture should have been terminated at the marker"
 
+-- Exit without unwinding the coordinator so recovery must use the
+-- persisted read ticket. The child checks the call crossed the peer.
+interruptedReadChild :: FilePath -> String -> IO ()
+interruptedReadChild path label = do
+  scripted <- peer [Expect getOld 0 (IncompleteStatus 200)]
+  withRun (run path label scripted) $ \c -> do
+    let atRead = do
+          expect "child launched the final GET" [getOld] (calls scripted)
+          when (label == "crashed-settled-cancel-stale") (streamFrame c cancelReadOverlap)
+          exitImmediately (ExitFailure 23)
+    void (reconcile c (grantRead c True) (fst cancel) (atBoundary DuringRead atRead))
+  fail "read fixture should have exited at the read boundary"
+
+cancelReadOverlap :: ByteString
+cancelReadOverlap = frame "new"
+  (replyOrder submitted "fixture-original" "10" "10" "new" "0" time2 "false" [])
+
 ownershipCase :: FilePath -> IO ()
 ownershipCase root =
   scenario root ownershipLabel [] [] (0,0,0,0) $ \r _ -> do
@@ -892,7 +914,7 @@ reviewRegressions root = do
     [ok post4 openFour, ok getSubmit openFour, ok patchFour successorFour, ok getSubmit replacedFour]
     (1,1,0,2) $ \r p -> do
       let checkPending c = do
-            checkResult c submitFour submitAck (OrderConfirmed New 0)
+            checkResult c submitFour submitAck Unresolved
             checkResult c replaceFour ack Unresolved
             checkFloor c submitted 1
             checkHold c 10000
@@ -905,9 +927,159 @@ reviewRegressions root = do
         expect "submit ack" (Recorded submitAck) (writeOp c allow submitFour)
         expect "working target" (OrderConfirmed New 0) (readOp c submitFour)
         expect "replacement ack" (Recorded ack) (writeOp c allow replaceFour)
-        expect "linked snapshot preserves prior submit settlement" (OrderConfirmed New 0) (readOp c submitFour)
+        expect "linked predecessor needs a verified pair" Unresolved (readOp c submitFour)
         checkPending c
       withRun r checkPending
+
+  forM_
+    [ ("stale", replyOrder submitted "fixture-submit" "4" "10" "partially_filled" "2" time0 "false" [],
+       OrderConfirmed New 0)
+    , ("foreign", replyOrder submitted "fixture-submit" "4" "10" "replaced" "1" time2 "false"
+         [("replaced_by", uuid old)], Unresolved)
+    ] $ \(label, predecessorReply, expectedSubmit) ->
+      scenario root ("submit-read-predecessor-" ++ label) []
+        [ok post4 openFour, ok getSubmit openFour, ok patchFour successorFour, ok getSubmit predecessorReply]
+        (1,1,0,2) $ \r p -> do
+          let checkPending c = do
+                checkResult c submitFour submitAck expectedSubmit
+                checkResult c replaceFour ack Unresolved
+                checkFloor c submitted 0
+                checkHold c 10000
+                allow <- writable c
+                expect "predecessor remains locked" (Refused TargetLocked)
+                  (writeOp c allow ("cancel-predecessor", CancelOrder submitted))
+          withRun r $ \c -> do
+            allow <- writable c
+            expect "submit receipt" (Recorded submitAck) (writeOp c allow submitFour)
+            expect "initial working settlement" (OrderConfirmed New 0) (readOp c submitFour)
+            expect "replacement receipt" (Recorded ack) (writeOp c allow replaceFour)
+            expect "direct submit respects freshness and lineage" expectedSubmit (readOp c submitFour)
+            checkPending c
+          withRun r checkPending
+          expect "exact history with two GETs" [post4, getSubmit, patchFour, getSubmit] (calls p)
+
+  let canceledSubmit = replyOrder submitted "fixture-submit" "10" "10" "canceled" "3" time2 "false" []
+      submittedCancelAck = CancelAcknowledged submitted
+      poorBuy = ("follow-up", SubmitLimit "fixture-follow-up" (Terms "FIXTURE-B" 7 1000))
+      cancelObserved = CancelObserved 3
+  let cancelSnapshot status fill at = replyOrder submitted "fixture-submit" "10" "10" status fill at "false" []
+      foreignLineage = replyOrder submitted "fixture-submit" "10" "10" "replaced" "1" time2 "false"
+        [("replaced_by", uuid old)]
+      cancelHistory = [post, getSubmit, deleteSubmitted, getSubmit]
+  forM_
+    [ ("pending-cancel", cancelSnapshot "pending_cancel" "3" time2, 3, Unresolved, Unresolved, 10000)
+    , ("pending-replace", cancelSnapshot "pending_replace" "2" time2, 2, Unresolved, Unresolved, 10000)
+    , ("working", cancelSnapshot "partially_filled" "2" time2, 2, OrderConfirmed PartiallyFilled 2, Unresolved, 10000)
+    , ("canceled", canceledSubmit, 3, OrderConfirmed Canceled 3, CancelObserved 3, 3000)
+    , ("filled", cancelSnapshot "filled" "10" time2, 10, OrderConfirmed Filled 10, TargetClosed Filled 10, 10000)
+    , ("expired", cancelSnapshot "expired" "2" time2, 2, OrderConfirmed Expired 2, TargetClosed Expired 2, 2000)
+    , ("stale", cancelSnapshot "canceled" "3" time0, 0, OrderConfirmed New 0, Unresolved, 10000)
+    , ("foreign-lineage", foreignLineage, 0, Unresolved, Unresolved, 10000)
+    ] $ \(label, snapshot, expectedFloor, submitResult, cancelResult, held) ->
+      scenario root ("cancel-read-settles-bound-submit-" ++ label) []
+        [ok post goodSubmit, ok getSubmit goodSubmit, Expect deleteSubmitted 0 (Complete 204 ""), ok getSubmit snapshot]
+        (1,0,1,2) $ \r p -> do
+          let checkBoth c = do
+                checkResult c buy submitAck submitResult
+                checkResult c cancelSubmitted submittedCancelAck cancelResult
+                checkFloor c submitted expectedFloor
+                checkHold c held
+                when (cancelResult == Unresolved) $ do
+                  allow <- writable c
+                  expect "cancel still owns target lock" (Refused TargetLocked)
+                    (writeOp c allow ("duplicate-cancel", CancelOrder submitted))
+                expect "exact history with no follow-up submit GET" cancelHistory (calls p)
+          withRun r $ \c -> do
+            allow <- writable c
+            expect "submit receipt" (Recorded submitAck) (writeOp c allow buy)
+            expect "working submit" (OrderConfirmed New 0) (readOp c buy)
+            expect "cancel receipt" (Recorded submittedCancelAck) (writeOp c allow cancelSubmitted)
+            expect "cancel reconciliation" cancelResult (readOp c cancelSubmitted)
+            checkBoth c
+          withRun r checkBoth
+
+  forM_ [False, True] $ \lost ->
+    scenario root ("cancel-reread-after-submit-confirmation-" ++ if lost then "lost" else "matching") []
+      [ok post goodSubmit, ok getSubmit goodSubmit, Expect deleteSubmitted 0 (Complete 204 ""),
+       ok getSubmit canceledSubmit, ok getSubmit canceledSubmit,
+       Expect getSubmit 0 (if lost then Lost else Complete 200 canceledSubmit)]
+      (1,0,1,4) $ \r p -> do
+        let settled = if lost then Unresolved else cancelObserved
+            checkCancel c = do
+              checkResult c cancelSubmitted submittedCancelAck settled
+              checkFloor c submitted 3
+              checkHold c (if lost then 10000 else 3000)
+              when lost $ do
+                allow <- writable c
+                expect "follow-up POST refused" (Refused WritesStopped) (writeOp c allow poorBuy)
+                expect "reopened cancel owns its lock" (Refused TargetLocked)
+                  (writeOp c allow ("duplicate-cancel", CancelOrder submitted))
+        withRun r $ \c -> do
+          allow <- writable c
+          expect "submit receipt" (Recorded submitAck) (writeOp c allow buy)
+          expect "working submit" (OrderConfirmed New 0) (readOp c buy)
+          expect "cancel receipt" (Recorded submittedCancelAck) (writeOp c allow cancelSubmitted)
+          expect "cancel settles first" cancelObserved (readOp c cancelSubmitted)
+          expect "submit also observes the closure" (OrderConfirmed Canceled 3) (readOp c buy)
+          checkHold c 3000
+          expect "explicit cancel reread" settled (readOp c cancelSubmitted)
+          checkCancel c
+        withRun r $ \c -> do
+          expect "cancel read budget remains spent" settled (readOp c cancelSubmitted)
+          checkCancel c
+          expect "exact history with four GETs" [post, getSubmit, deleteSubmitted, getSubmit, getSubmit, getSubmit]
+            (calls p)
+
+  let canceledTarget = targetBody "10" "canceled" "3" time1
+  forM_ [False, True] $ \stale ->
+    scenario root ("interrupted-settled-cancel-" ++ if stale then "stale" else "current") [seed10]
+      [ackCancel, ok getOld canceledTarget, Expect getOld 0 (IncompleteStatus 200)]
+      (0,0,1,2) $ \r p -> do
+        let settled = if stale then cancelObserved else Unresolved
+            checkCancel c = do
+              checkResult c cancel cancelAck settled
+              checkFloor c old 3
+              checkHold c (if stale then 3000 else 10000)
+              unless stale $ do
+                allow <- writable c
+                expect "follow-up POST refused" (Refused WritesStopped) (writeOp c allow poorBuy)
+        withRun r $ \c -> do
+          allow <- writable c
+          expect "cancel receipt" (Recorded cancelAck) (writeOp c allow cancel)
+          expect "cancel settles first" cancelObserved (readOp c cancel)
+          checkHold c 3000
+          blocked DuringRead (reconcile c (grantRead c True) (fst cancel)) $ \worker _ finished -> do
+            -- Update the client generation without touching the settled UUID.
+            when stale (streamFrame c cancelReadOverlap)
+            throwTo worker ThreadKilled
+            expect "read interruption reaches the caller" (Left "thread killed") finished
+          checkCancel c
+        withRun r $ \c -> do
+          expect "restart preserves exhausted read budget" settled (readOp c cancel)
+          checkCancel c
+          expect "exact history with zero POSTs" [delete, getOld, getOld] (calls p)
+
+  forM_ [False, True] $ \stale -> do
+    let label = "crashed-settled-cancel-" ++ if stale then "stale" else "current"
+    scenario root label [seed10] [ackCancel, ok getOld canceledTarget]
+      (0,0,1,1) $ \r _ -> do
+        withRun r $ \c -> do
+          allow <- writable c
+          expect "cancel receipt" (Recorded cancelAck) (writeOp c allow cancel)
+          expect "cancel settles first" cancelObserved (readOp c cancel)
+          checkHold c 3000
+        executable <- getExecutablePath
+        withCreateProcess (proc executable ["--interrupted-read-fixture", root </> label, label]) $
+          \_ _ _ child -> expect "child exits after its one GET" (ExitFailure 23) (waitForProcess child)
+        withRun r $ \c -> do
+          let settled = if stale then cancelObserved else Unresolved
+          expect "restart exhausts the interrupted budget" settled (readOp c cancel)
+          checkResult c cancel cancelAck settled
+          checkFloor c old 3
+          checkHold c (if stale then 3000 else 10000)
+          unless stale $ do
+            allow <- writable c
+            expect "follow-up POST refused" (Refused WritesStopped) (writeOp c allow poorBuy)
 
   forM_ [("complete", Complete 404 ""), ("retained-status", IncompleteStatus 404)] $
     \(form, notFound) -> do
@@ -934,6 +1106,124 @@ reviewRegressions root = do
           expect "both GET launches spent the budget" (OrderConfirmed New 0) (readOp c buy)
           checkHold c 10000
           expect "exact peer history" [post, findSubmit, findSubmit] (calls p)
+
+  forM_ [("404-current", 404, False, False), ("404-stale", 404, True, True),
+         ("429-stale", 429, True, False)] $ \(label, status, stale, retry) ->
+    scenario root ("interrupted-by-client-" ++ label) []
+      ([Expect post 0 Lost, Expect findSubmit 0 (IncompleteStatus status)] ++ [ok findSubmit goodSubmit | retry])
+      (1,0,0,if retry then 2 else 1) $ \r _ -> do
+        let settled = if retry then OrderConfirmed New 0 else Unresolved
+        withRun r $ \c -> do
+          allow <- writable c
+          expect "submit response lost" (Recorded OutcomeUnknown) (writeOp c allow buy)
+          blocked DuringRead (reconcile c (grantRead c True) (fst buy)) $ \worker _ finished -> do
+            when stale (gapFrame c Nothing)
+            throwTo worker ThreadKilled
+            expect "read interruption reaches the caller" (Left "thread killed") finished
+          expect "retained status controls same-owner read budget" settled (readOp c buy)
+          checkResult c buy OutcomeUnknown settled
+          checkHold c 10000
+        withRun r $ \c -> do
+          expect "restart preserves final reconciliation result" settled (readOp c buy)
+          checkResult c buy OutcomeUnknown settled
+          checkHold c 10000
+
+  forM_ [("malformed", Complete 200 "{", Unresolved),
+         ("quota", CompleteWithHeaders 200 [("x-ratelimit-remaining", "0")] goodSubmit, OrderConfirmed New 0)] $
+    \(label, response, eligible) -> forM_ [False, True] $ \stale -> do
+      let settled = if stale then Unresolved else eligible
+      scenario root ("by-client-global-" ++ label ++ if stale then "-stale" else "-current") []
+        [Expect post 0 Lost, Expect findSubmit 0 response] (1,0,0,1) $ \r _ -> do
+          withRun r $ \c -> do
+            allow <- writable c
+            expect "submit response lost" (Recorded OutcomeUnknown) (writeOp c allow buy)
+            expect "only a current usable snapshot binds the order" settled
+              (reconcile c (grantRead c True) (fst buy)
+                (atBoundary DuringRead (when stale (gapFrame c Nothing))))
+          withRun r $ \c -> do
+            expect "global stop survives restart" settled (readOp c buy)
+            checkResult c buy OutcomeUnknown settled
+            checkHold c 10000
+            allow <- writable c
+            expect "global stop suppresses follow-up POST" (Refused WritesStopped) (writeOp c allow poorBuy)
+
+  let unavailableReads =
+        [ ("incomplete-200", 999, IncompleteStatus 200)
+        , ("incomplete", 0, Incomplete)
+        , ("transport-loss", 0, Lost)
+        , ("deadline", 1000, Complete 200 goodSubmit)
+        , ("404-complete", 0, Complete 404 "")
+        , ("404-retained", 999, IncompleteStatus 404)
+        , ("server-error", 0, Complete 503 "")
+        , ("malformed", 0, Complete 200 "{")
+        , ("unusable-200", 0, Complete 200 (submitBody "10" "new" "true"))
+        , ("429-retained", 999, IncompleteStatus 429)
+        ]
+  forM_ unavailableReads $ \(label, delay, response) -> do
+    scenario root ("confirmed-submit-then-by-id-" ++ label) []
+      [ok post goodSubmit, ok getSubmit (partial "10"), Expect getSubmit delay response]
+      (1,0,0,2) $ \r p -> do
+        let checkUnavailable c = do
+              checkResult c buy submitAck Unresolved
+              checkFloor c submitted 2
+              checkHold c 10000
+        withRun r $ \c -> do
+          allow <- writable c
+          expect "submit receipt" (Recorded submitAck) (writeOp c allow buy)
+          expect "first REST settlement" (OrderConfirmed PartiallyFilled 2) (readOp c buy)
+          expect "unusable current by-ID read reopens the submit" Unresolved (readOp c buy)
+          checkUnavailable c
+        withRun r $ \c -> do
+          expect "restart preserves exhausted read budget" Unresolved (readOp c buy)
+          checkUnavailable c
+          allow <- writable c
+          expect "fresh cancel refused after restart" (Refused StaleEvidence)
+            (writeOp c allow (fst cancel, CancelOrder submitted))
+          expect "exact peer history" [post, getSubmit, getSubmit] (calls p)
+    scenario root ("stale-by-id-" ++ label) []
+      [ok post goodSubmit, ok getSubmit (partial "10"), Expect getSubmit delay response]
+      (1,0,0,2) $ \r p -> do
+        let prior = OrderConfirmed PartiallyFilled 2
+            -- A stream observation for this client ID on another UUID
+            -- supersedes the read ticket without touching the known entry.
+            overlap = frame "new" (replyOrder old "fixture-submit" "10" "10" "new" "0" time2 "false" [])
+        withRun r $ \c -> do
+          allow <- writable c
+          expect "submit receipt" (Recorded submitAck) (writeOp c allow buy)
+          expect "first REST settlement" prior (readOp c buy)
+          expect "stale GET preserves confirmation" prior
+            (reconcile c (grantRead c True) (fst buy) (atBoundary DuringRead (streamFrame c overlap)))
+        withRun r $ \c -> do
+          checkResult c buy submitAck prior
+          checkFloor c submitted 2
+          checkHold c 10000
+          when (label `elem` ["malformed", "429-retained"]) $ do
+            allow <- writable c
+            expect "global stop survives stale ticket and restart" (Refused WritesStopped)
+              (writeOp c allow ("fresh", SubmitLimit "fixture-fresh" (Terms "FIXTURE-B" 1 1000)))
+          expect "exact peer history" [post, getSubmit, getSubmit] (calls p)
+
+  forM_
+    [ ("incomplete-200", 999, IncompleteStatus 200)
+    , ("incomplete", 0, Incomplete)
+    , ("transport-loss", 0, Lost)
+    , ("late-429", 1000, IncompleteStatus 429)
+    , ("server-error", 0, Complete 503 "")
+    ] $ \(label, delay, response) ->
+      scenario root ("by-client-recovery-" ++ label) []
+        [Expect post 0 Lost, Expect findSubmit delay response, ok findSubmit goodSubmit]
+        (1,0,0,2) $ \r p -> do
+          withRun r $ \c -> do
+            allow <- writable c
+            expect "submit response lost" (Recorded OutcomeUnknown) (writeOp c allow buy)
+            expect "failed lookup leaves discovery unresolved" Unresolved (readOp c buy)
+            checkResult c buy OutcomeUnknown Unresolved
+            checkHold c 10000
+          withRun r $ \c -> do
+            expect "remaining read budget survives restart" (OrderConfirmed New 0) (readOp c buy)
+            checkResult c buy OutcomeUnknown (OrderConfirmed New 0)
+            checkHold c 10000
+            expect "exact peer history" [post, findSubmit, findSubmit] (calls p)
 
   scenario root "unresolved-successor-remains-locked" [seed4]
     [ok patch goodReplace, ok getReplacement (newReplacement "partially_filled" "2" "false"),
@@ -1161,6 +1451,122 @@ reviewRegressions root = do
       working = originalBody "new" "0" time0
       pendingSuccessor = newReplacement "pending_new" "0" "false"
       originalAck = SubmitAcknowledged old
+  forM_ [("control", False), ("queued-cancel", True)] $ \(label, queued) ->
+    scenario root ("reopened-replace-lock-" ++ label) []
+      [ok post4 working, ok getOld working, ok patch goodReplace,
+       ok getReplacement (newReplacement "rejected" "0" "false"), ok getOld working,
+       ok getOld (originalBody "canceled" "0" time2)]
+      (1,1,0,4) $ \r p -> do
+        let checkReopened c = do
+              checkResult c originalSubmit originalAck (OrderConfirmed Canceled 0)
+              checkResult c reprice replaceAck Unresolved
+              when queued (checkResult c cancel NotDispatched Unresolved)
+              checkFloor c old 0
+              checkHold c 10000
+              allow <- writable c
+              forM_ [old, replacement] $ \uid ->
+                expect "reopened replacement still owns the lock" (Refused TargetLocked)
+                  (writeOp c allow ("fresh-cancel", CancelOrder uid))
+              expect "exact history with zero DELETEs"
+                [post4, getOld, patch, getReplacement, getOld, getOld] (calls p)
+        withRun r $ \c -> do
+          allow <- writable c
+          expect "submit receipt" (Recorded originalAck) (writeOp c allow originalSubmit)
+          expect "working submit" (OrderConfirmed New 0) (readOp c originalSubmit)
+          expect "replacement receipt" (Recorded replaceAck) (writeOp c allow reprice)
+          expect "verified rejection settles replacement" (ReplacementRejected old replacement)
+            (readOp c reprice)
+          checkHold c 4000
+          let reopen = do
+                gapFrame c (Just replacement)
+                checkResult c reprice replaceAck Unresolved
+                checkHold c 10000
+          if queued
+            then expect "admitted cancel never dispatched" (Recorded NotDispatched)
+              (write c allow Execute (fst cancel) (snd cancel) (atBoundary BeforeMarker reopen))
+            else reopen
+          expect "submit independently observes predecessor closure" (OrderConfirmed Canceled 0)
+            (readOp c originalSubmit)
+          checkReopened c
+        withRun r checkReopened
+  forM_ [("control", False), ("successor-gap", True)] $ \(label, reopen) -> do
+    let name = "cancel-with-reopened-replacement-" ++ label
+        rejected = ReplacementRejected old replacement
+        cancelProof = targetBody "4" "canceled" "2" time2
+        expectedPair = if reopen then Unresolved else rejected
+        checkSettlements c = do
+          checkResult c cancel cancelAck (CancelObserved 2)
+          checkResult c reprice replaceAck expectedPair
+          checkFloor c old 2
+          checkHold c (if reopen then 10000 else 2000)
+        checkClaims = do
+          ledger <- Journal.load (Journal.store (root </> name) name)
+          let claims uid = Ledger.targetLocks <$> (ledger >>= Ledger.lookupEntry uid)
+              expected = Just (if reopen then S.singleton (fst reprice) else S.empty)
+          expect "predecessor keeps only the replacement claim" expected (pure (claims old))
+          expect "successor keeps only the replacement claim" expected (pure (claims replacement))
+    scenario root name [seed4]
+      [ok patch goodReplace, ok getReplacement (newReplacement "rejected" "0" "false"),
+       ok getOld (targetBody "4" "new" "0" time0), ackCancel, ok getOld cancelProof]
+      (0,1,1,3) $ \r p -> do
+        withRun r $ \c -> do
+          allow <- writable c
+          expect "replacement receipt" (Recorded replaceAck) (writeOp c allow reprice)
+          expect "replacement rejection settles" rejected (readOp c reprice)
+          expect "cancel owns its claim" (Recorded cancelAck) (writeOp c allow cancel)
+          when reopen (gapFrame c (Just replacement))
+          expect "compatible cancel closes its own operation" (CancelObserved 2) (readOp c cancel)
+          checkSettlements c
+        checkClaims
+        withRun r checkSettlements
+        checkClaims
+        expect "exact history with three GETs" [patch, getReplacement, getOld, delete, getOld] (calls p)
+  let originalAt state filled at lineage =
+        replyOrder old "fixture-submit" "4" "10" state filled at "false" lineage
+      baseline = originalAt "new" "0" time1 []
+      linked child fill = originalAt "replaced" fill time2 [("replaced_by", uuid child)]
+      expectedPair = ReplacementObserved old replacement
+  forM_
+    [ ("working", originalAt "partially_filled" "2" time2 [], Lost, OrderConfirmed PartiallyFilled 2, Unresolved, 2, 10000, False)
+    , ("pending", originalAt "pending_replace" "2" time2 [], Lost, Unresolved, Unresolved, 2, 10000, False)
+    , ("linked", linked replacement "1", Lost, Unresolved, Unresolved, 1, 10000, False)
+    , ("settled", linked replacement "0", Complete 200 goodReplace, expectedPair, expectedPair, 0, 6000, False)
+    , ("settled-lost-submit", linked replacement "0", Complete 200 goodReplace, expectedPair, expectedPair, 0, 6000, True)
+    , ("stale", originalAt "partially_filled" "2" time0 [], Lost, OrderConfirmed New 0, Unresolved, 0, 10000, False)
+    , ("foreign", linked submitted "1", Lost, Unresolved, Unresolved, 0, 10000, False)
+    ] $ \(label, predecessorReply, successorReply, submitResolution, pairResolution, floor', charge, lostSubmit) -> do
+      let initialRead = if lostSubmit then findSubmit else getOld
+          initialReceipt = if lostSubmit then OutcomeUnknown else originalAck
+          initialReply = if lostSubmit then Lost else Complete 200 baseline
+      scenario root ("replacement-updates-bound-submit-" ++ label) []
+        [Expect post4 0 initialReply, ok initialRead baseline, ok patch goodReplace,
+         Expect getReplacement 0 successorReply, ok getOld predecessorReply] (1,1,0,3) $ \r p -> do
+          let checkPair c = do
+                checkResult c originalSubmit initialReceipt submitResolution
+                checkResult c reprice replaceAck pairResolution
+                checkFloor c old floor'
+                checkHold c charge
+                if pairResolution == Unresolved then do
+                  allow <- writable c
+                  forM_ [old, replacement] $ \uid ->
+                    expect "unsettled pair retains its own claims" (Refused TargetLocked)
+                      (writeOp c allow ("fresh-cancel", CancelOrder uid))
+                else do
+                  expect "settled submit lookup follows the recorded pair" expectedPair (readOp c originalSubmit)
+                  allow <- writable c
+                  checked <- write c allow Dry "preview" (CancelOrder replacement) (const (pure ()))
+                  case checked of
+                    DryRun -> pure ()
+                    _ -> fail ("verified pair should allow a preview: " ++ show checked)
+                expect "exact receipts and read history" [post4, initialRead, patch, getReplacement, getOld] (calls p)
+          withRun r $ \c -> do
+            allow <- writable c
+            expect "original receipt" (Recorded initialReceipt) (writeOp c allow originalSubmit)
+            expect "initial working settlement" (OrderConfirmed New 0) (readOp c originalSubmit)
+            expect "replacement receipt" (Recorded replaceAck) (writeOp c allow reprice)
+            expect "replacement reconciliation result" pairResolution (readOp c reprice)
+            checkPair c
+          withRun r checkPair
   scenario root "conflict-invalidates-submit-after-replacement-rejection" []
     [ok post4 working, ok getOld working, ok patch goodReplace,
      ok getReplacement (newReplacement "rejected" "0" "false"),

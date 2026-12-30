@@ -54,7 +54,7 @@ initialize (Run db _) limits seeds = case candidate of
       guard (M.notMember uid (entries l) && predecessor raw == Nothing && successor raw == Nothing)
       proof <- stableProof uid t raw 0 l
       guard (observedStatus (stableView proof) `elem` [Accepted, PendingNew, New, PartiallyFilled])
-      let seeded = l { entries = M.insert uid (Entry cid t Nothing 0 True Nothing Nothing Nothing Nothing Nothing) (entries l) }
+      let seeded = l { entries = M.insert uid (Entry cid t Nothing 0 True Nothing Nothing S.empty Nothing Nothing) (entries l) }
       pure (confirm Nothing uid proof False seeded)
 
 withCoordinator :: Run -> (Coordinator -> IO a) -> IO (Either OpenFailure a)
@@ -215,7 +215,7 @@ prepare coordinator supplied mode key request l = do
             deadline = minimum [expires, clock l + sendTime limits, evidenceEnd]
         in Op request uid expOrder Nothing (maybe 0 (orderCost . snd) expOrder)
              Admitted Unresolved Nothing deadline (maybe 0 (`generation` l) uid)
-             (epoch l) (permitVersion l) Nothing 0 False
+             (epoch l) (permitVersion l) Nothing 0 ReadIdle
       checkClient cid = do
         require InvalidIntent (validFixtureId cid)
         require IdentityConflict $
@@ -225,7 +225,7 @@ prepare coordinator supplied mode key request l = do
         require InvalidIntent (validOrderId uid)
         entry <- maybe (Left (Refused TargetIneligible)) Right (lookupEntry uid l)
         require PermissionDenied (S.member (symbol (terms entry)) symbols)
-        require TargetLocked (targetLock entry == Nothing)
+        require TargetLocked (S.null (targetLocks entry))
         proof <- maybe (Left (Refused StaleEvidence)) Right (stable entry)
         require StaleEvidence (clock l < observedAt proof + maxAge limits && observedAt proof <= clock l)
         require TargetIneligible (allowed entry (stableView proof))
@@ -260,7 +260,7 @@ prepare coordinator supplied mode key request l = do
 admit :: Key -> Op -> Ledger -> Ledger
 admit key op l = locked { ops = M.insert key op (ops l), debits = debits l + 1 }
   where
-    locked = maybe l (\uid -> updateEntry uid (\e -> e { targetLock = Just key }) l) (original op)
+    locked = maybe l (\uid -> claimTarget key uid l) (original op)
 
 mark :: Key -> Ledger -> (Ledger, Bool)
 mark key l
@@ -275,7 +275,7 @@ targetCurrent key l op = case original op of
   Nothing -> True
   Just uid -> targetVersion op == generation uid l && admittedEpoch op == epoch l
     && case lookupEntry uid l of
-      Just e | targetLock e == Just key, Just proof <- stable e ->
+      Just e | targetLocks e == S.singleton key, Just proof <- stable e ->
         case kind (intent op) of
           Replace -> parent e == Nothing && observedStatus (stableView proof) == New
             && cumulativeFill (stableView proof) == 0
@@ -400,7 +400,7 @@ reconcile coordinator@(Coordinator _ identity _ reader) supplied key pause =
             (endRead selected (applyPair selected (nextRead >>= id)))
         _ -> maybe Unresolved snd <$> result coordinator selected
     endRead selected apply candidate l =
-      let updated = updateOp selected (\op -> op { reading = False }) (apply candidate l)
+      let updated = updateOp selected (\op -> op { reading = ReadIdle }) (apply candidate l)
       in (updated, maybe Unresolved resolution (M.lookup selected (ops updated)))
 
 -- Once a submitted order is known to have been replaced, only the
@@ -443,99 +443,102 @@ readSpecs key l = maybe [] specs (M.lookup key (ops l))
 -- Validate the response and journal its eligible evidence in one transaction.
 readOne :: Coordinator -> Key -> (Boundary -> IO ()) -> ReadSpec
   -> (Maybe Candidate -> Ledger -> (Ledger, a)) -> IO (Maybe a)
-readOne coordinator@(Coordinator (Run _ peer) _ _ _) key pause spec@(ReadSpec lookupKey cid t) consume = do
-  launched <- transaction coordinator $ \l ->
-    let op = lookupOp key l
-        window = maybe (clock l + 5000) id (readWindow op)
-        deadline = min window (clock l + 1000)
-    in if integrityStop l || readCount op >= 2 || clock l >= window
-       then (l, Nothing)
-       else (updateOp key (\old -> old
-          { readWindow = Just window, readCount = readCount old + 1, reading = True }) l,
-          Just (Ticket spec deadline l))
-  case launched of
-    Just (Just ticket@(Ticket _ deadline _)) -> do
-      started <- transactionIO coordinator $ \l ->
-        if clock l >= deadline || integrityStop l
-        then pure (l, Nothing)
-        else do
-          let readRequest = case lookupKey of
-                ById uid -> order uid Nothing
-                ByClient expectedClient -> orderByClientId expectedClient
-          case readRequest of
-            Left _ -> pure (l { integrityStop = True }, Nothing)
-            Right request -> do
-              answer <- dispatch peer (Call "GET" (target request) Nothing)
-              -- Global stops take effect when the status is observed.
-              -- A 404 must wait for the lookup's freshness check.
-              let updated = case answer of
-                    (0, IncompleteStatus status) -> stopRead key False status l
-                    _ -> l
-              pure (updated, Just (request, clock l, answer))
-      case started of
-        Just (Just (request, began, answer)) -> do
-          pause DuringRead
-          transaction coordinator $ \l ->
-            let (finished, reply) = complete began deadline answer l
-                proof raw = do
-                  uid <- matchingOrder cid t raw
-                  guard (readCurrent ticket uid finished)
-                  view <- stableProof uid t raw (clock finished) finished
-                  pure (Candidate ticket uid view)
-                matchesIdentity raw =
-                  let value = evidenceOrder raw
-                  in clientOrderId value == Just cid && case lookupKey of
-                    ById uid -> (T.toLower <$> orderId value) == Just uid
-                    ByClient _ -> True
-                identityCurrent = lookupCurrent ticket finished
-                unavailable state = case lookupKey of
-                  ById uid | identityCurrent, lookupEntry uid state /= Nothing -> invalidate uid state
-                  _ -> state
-            in case parts reply of
-              Just (200, headers, bytes) ->
-                let (quota, malformed) =
-                      if B.length bytes > 64 * 1024 then (False, True)
-                      else case decodeResponse request 200 headers bytes of
-                        Success rates _ -> (remaining rates == Just 0, False)
-                        Failure _ _ _ -> (False, True)
-                    raw = decodeEvidence bytes
-                    mismatch = identityCurrent && maybe False (not . matchesIdentity) raw
-                    updated = finished { integrityStop = quota || malformed || mismatch || integrityStop finished }
-                in case raw >>= proof of
-                  Just valid | not mismatch -> consume (Just valid) updated
-                  _ -> consume Nothing (unavailable updated)
-              Just (status, _, _) -> consume Nothing (stopRead key identityCurrent status finished)
-              _ | IncompleteStatus status <- reply -> consume Nothing (stopRead key identityCurrent status finished)
-                | otherwise -> consume Nothing finished
+readOne coordinator@(Coordinator (Run _ peer) _ _ _) key pause spec@(ReadSpec lookupKey cid t) consume =
+  runRead `onException` ignore (transaction coordinator (\l -> (abandonRead key l, ())))
+  where
+    consumeRead candidate = consume candidate . finishRead key
+    runRead = do
+      launched <- transaction coordinator $ \l ->
+        let op = lookupOp key l
+            window = maybe (clock l + 5000) id (readWindow op)
+            deadline = min window (clock l + 1000)
+            ticket = Ticket spec deadline l
+        in if integrityStop l || readCount op >= 2 || clock l >= window
+           then (l, Nothing)
+           else (updateOp key (\old -> old
+              { readWindow = Just window, readCount = readCount old + 1
+              , reading = ReadInFlight (lookupStamp ticket) False }) l, Just ticket)
+      case launched of
+        Just (Just ticket@(Ticket _ deadline _)) -> do
+          started <- transactionIO coordinator $ \l ->
+            if clock l >= deadline || integrityStop l
+            then pure (l, Nothing)
+            else do
+              let readRequest = case lookupKey of
+                    ById uid -> order uid Nothing
+                    ByClient expectedClient -> orderByClientId expectedClient
+              case readRequest of
+                Left _ -> pure (l { integrityStop = True }, Nothing)
+                Right request -> do
+                  answer <- dispatch peer (Call "GET" (target request) Nothing)
+                  -- An immediately parsed status can survive interruption.
+                  -- Its lookup-local 404 policy still needs freshness at use.
+                  let updated = case answer of
+                        (0, IncompleteStatus 404) -> updateOp key (\op ->
+                          op { reading = ReadInFlight (lookupStamp ticket) True }) l
+                        (0, IncompleteStatus status) -> stopRead key False status l
+                        _ -> l
+                  pure (updated, Just (request, clock l, answer))
+          case started of
+            Just (Just (request, began, answer)) -> do
+              pause DuringRead
+              transaction coordinator $ \l ->
+                let (finished, reply) = complete began deadline answer l
+                    stamp = lookupStamp ticket
+                    proof raw = do
+                      uid <- matchingOrder cid t raw
+                      guard (readCurrent ticket uid finished)
+                      view <- stableProof uid t raw (clock finished) finished
+                      pure (Candidate ticket uid view)
+                    matchesIdentity raw =
+                      let value = evidenceOrder raw
+                      in clientOrderId value == Just cid && case lookupKey of
+                        ById uid -> (T.toLower <$> orderId value) == Just uid
+                        ByClient _ -> True
+                    superseded raw = case matchingOrder cid t raw of
+                      Just uid -> not (readCurrent ticket uid finished)
+                        || case (updatedAt (evidenceOrder raw), watermark uid finished) of
+                          (Just timestamp, Just high) -> timestamp < high
+                          _ -> False
+                      Nothing -> False
+                    identityCurrent = stampCurrent stamp finished
+                    noEvidence = consumeRead Nothing . withdrawRead stamp
+                    failedStatus status = noEvidence (stopRead key identityCurrent status finished)
+                in case parts reply of
+                  Just (200, headers, bytes) ->
+                    let (quota, malformed) =
+                          if B.length bytes > 64 * 1024 then (False, True)
+                          else case decodeResponse request 200 headers bytes of
+                            Success rates _ -> (remaining rates == Just 0, False)
+                            Failure _ _ _ -> (False, True)
+                        raw = decodeEvidence bytes
+                        mismatch = identityCurrent && maybe False (not . matchesIdentity) raw
+                        updated = finished { integrityStop = quota || malformed || mismatch || integrityStop finished }
+                    in case raw >>= proof of
+                      Just valid | not mismatch -> consumeRead (Just valid) updated
+                      _ | not mismatch, maybe False superseded raw -> consumeRead Nothing updated
+                        | otherwise -> noEvidence updated
+                  Just (status, _, _) -> failedStatus status
+                  _ | IncompleteStatus status <- reply -> failedStatus status
+                    | otherwise -> noEvidence finished
+            _ -> transaction coordinator (consumeRead Nothing)
         _ -> transaction coordinator (consume Nothing)
-    _ -> transaction coordinator (consume Nothing)
-
--- A parsed final status can stop reconciliation even if its body never
--- completes. A 404 blocks only a current single-order lookup without
--- proving absence.
-stopRead :: Key -> Bool -> Int -> Ledger -> Ledger
-stopRead key stillCurrent status l
-  | status == 404 && stillCurrent && kind (intent (lookupOp key l)) /= Replace =
-      updateOp key (\op -> op { readCount = 2 }) l
-  | status /= 404 && status /= 200 && (status < 500 || status >= 600) =
-      l { integrityStop = True }
-  | otherwise = l
 
 parts :: Reply -> Maybe (Int, [(ByteString, ByteString)], ByteString)
 parts (Complete status body) = Just (status, [], body)
 parts (CompleteWithHeaders status headers body) = Just (status, headers, body)
 parts _ = Nothing
 
-lookupCurrent :: Ticket -> Ledger -> Bool
-lookupCurrent ticket@(Ticket (ReadSpec lookupKey cid _) _ before) l = case lookupKey of
-  ById uid -> readCurrent ticket uid l
-  ByClient _ -> epoch before == epoch l && clientVersion cid before == clientVersion cid l
+lookupStamp :: Ticket -> ReadStamp
+lookupStamp (Ticket (ReadSpec lookupKey cid _) _ before) =
+  readStamp cid targetUid before
+  where targetUid = case lookupKey of
+          ById uid -> Just uid
+          ByClient _ -> Nothing
 
 readCurrent :: Ticket -> Key -> Ledger -> Bool
 readCurrent (Ticket (ReadSpec lookupKey cid _) _ before) uid l =
-  epoch l == epoch before && generation uid l == generation uid before
-  && clientVersion cid l == clientVersion cid before
-  && case lookupKey of
+  stampCurrent (readStamp cid (Just uid) before) l && case lookupKey of
     ById targetUid -> uid == targetUid
     ByClient _ -> True
 
@@ -552,42 +555,32 @@ applySingle key (Just candidate@(Candidate _ uid proof)) l
   | kind (intent op) == Submit = case lookupEntry uid l of
       _ | not (unusedOrBound key uid l) -> l { integrityStop = True }
       existing
-        | status `elem` [PendingCancel, PendingReplace]
-        , replaces proof == Nothing && replacedBy proof == Nothing
-        , maybe True (`compatible` proof) existing ->
-            -- A pending mutation is current evidence, but it does not
-            -- confirm an order outcome or release a mutation's target lock.
-            updateOp key (\old -> old { resolution = Unresolved })
-              (confirm Nothing uid proof False (install key uid l))
-      existing
         | replaces proof == Nothing && replacedBy proof == Nothing
         , maybe True (`compatible` proof) existing
-        , status `elem` [Accepted, PendingNew, New, PartiallyFilled, Filled, Canceled, Expired, Rejected] ->
-          let authorityOwner = case existing of
-                Just e | targetLock e /= Nothing, not (closed status) -> Nothing
-                _ -> Just key
-              confirmed = confirm authorityOwner uid proof (closed status) (install key uid l)
-              -- Once a mutation has a marker, only its own reconciliation
-              -- can release its conservative target charge.
-              charged = case existing of
-                Just e | Just owner <- targetLock e, phase (lookupOp owner l) /= Admitted ->
-                  updateEntry uid (\entry -> entry { fullHold = fullHold e }) confirmed
-                _ -> confirmed
-          in settle key (OrderConfirmed status fill) charged
-      Just e | targetLock e /= Nothing, not (closed status) ->
+        , working || closed status ->
+          let closes = closed status
+              value = submitSettlement proof
+              owner | value == Unresolved = Nothing
+                    | Just e <- existing, not (S.null (targetLocks e)), not closes = Nothing
+                    | otherwise = Just key
+          in confirm owner uid proof closes (install key uid l)
+      Just e | compatible e proof, linkedPredecessor e ->
+        confirm Nothing uid proof False l
+      Just e | not (S.null (targetLocks e)), not (closed status) ->
         observeLocked e working
       _ -> invalidate uid l
   | otherwise = case lookupEntry uid l of
-      Just e | maybe False (/= key) (targetLock e) ->
+      Just e | not (S.null (targetLocks e)), not (S.member key (targetLocks e)) ->
         observeLocked e (working || status `elem` [Filled, Canceled, Expired])
       Just e | compatible e proof && replacedBy proof == Nothing ->
         case (phase op, status) of
           (Finished (RequestRejected _), _) | status `elem` [New, PartiallyFilled] ->
             confirm Nothing uid proof False l
-          (_, Canceled) -> settle key (CancelObserved fill) (confirm (Just key) uid proof True l)
+          (_, Canceled) ->
+            settle key (CancelObserved fill) (confirm (Just key) uid proof True l)
           _ | status `elem` [Filled, Expired] ->
                 settle key (TargetClosed status fill) (confirm (Just key) uid proof True l)
-            | status `elem` [Accepted, PendingNew, New, PartiallyFilled, PendingCancel, PendingReplace] ->
+            | working ->
                 confirm Nothing uid proof False l
           _ -> invalidate uid l
       _ -> invalidate uid l
@@ -601,14 +594,10 @@ applySingle key (Just candidate@(Candidate _ uid proof)) l
       , (eligible && replacedBy proof == Nothing) || linkedPredecessor entry =
           confirm Nothing uid proof False l
       | otherwise = invalidate uid l
-    linkedPredecessor entry = status == Replaced && case targetLock entry of
-      Just owner ->
-        let pair = lookupOp owner l
-        in kind (intent pair) == Replace && original pair == Just uid && hasSuccessor pair proof
-      Nothing -> False
-
-closed :: Status -> Bool
-closed status = status `elem` [Filled, Canceled, Expired, Rejected]
+    linkedPredecessor entry = status == Replaced && any matchesPair (targetLocks entry)
+    matchesPair owner =
+      let pair = lookupOp owner l
+      in kind (intent pair) == Replace && original pair == Just uid && hasSuccessor pair proof
 
 hasSuccessor :: Op -> Stable -> Bool
 hasSuccessor op proof = maybe False (\uid -> replacedBy proof == Just uid) (discovered op)
@@ -653,10 +642,13 @@ applyPair key next old l
             failure = newStatus == Rejected && replacedBy oldProof == Nothing
               && oldStatus `elem` [New, PartiallyFilled, Filled, Canceled, Expired]
             closing resolution' closeOriginal =
-              if maybe True (== resolution') (repaired op) then settle key resolution'
-                (confirm (Just key) oldUid oldProof closeOriginal
-                  (confirm (Just key) newUid newProof (closed newStatus) (install key newUid l)))
-              else preserveOriginal l
+              let confirmOriginal = if success
+                    then confirmWithSubmitSettlement (Just key) oldUid oldProof closeOriginal resolution'
+                    else confirm (Just key) oldUid oldProof closeOriginal
+              in if maybe True (== resolution') (repaired op) then settle key resolution'
+                   (confirmOriginal
+                     (confirm (Just key) newUid newProof (closed newStatus) (install key newUid l)))
+                 else preserveOriginal l
         in if success then closing (ReplacementObserved oldUid newUid) True
            else if failure then closing (ReplacementRejected oldUid newUid) (closed oldStatus)
            else preserveOriginal l
@@ -664,14 +656,15 @@ applyPair key next old l
   where
     op = lookupOp key l
     preserveOriginal state = case old of
-      Just candidate@(Candidate _ uid proof) | current candidate l
-        , Just entry <- lookupEntry uid l, compatible entry proof
-        , eligibleOriginal proof ->
-          confirm Nothing uid proof False state
+      Just candidate@(Candidate _ uid proof) | current candidate l ->
+        case lookupEntry uid l of
+          Just entry | compatible entry proof, eligibleOriginal proof ->
+            confirm Nothing uid proof False state
+          _ -> invalidate uid state
       _ -> state
     eligibleOriginal proof = case observedStatus (stableView proof) of
       -- A known link can support the predecessor's fill independently.
       -- Pair settlement still requires a replaced predecessor with zero fill.
       Replaced -> hasSuccessor op proof
       status -> replacedBy proof == Nothing && status `elem`
-        [Accepted, PendingNew, New, PartiallyFilled, PendingCancel, PendingReplace, Filled, Canceled, Expired]
+        [Accepted, PendingNew, New, PartiallyFilled, PendingCancel, PendingReplace, Filled, Canceled, Expired, Rejected]

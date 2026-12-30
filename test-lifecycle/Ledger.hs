@@ -6,6 +6,7 @@ import qualified Data.Map.Strict as M
 import Data.Map.Strict (Map)
 import Data.Maybe (fromMaybe)
 import qualified Data.Set as S
+import Data.Set (Set)
 import Data.Text (Text)
 import Data.Time (UTCTime)
 
@@ -38,11 +39,18 @@ data Stable = Stable
 data Entry = Entry
   { client :: Key, terms :: Terms, parent :: Maybe Key
   , floorFill :: Integer, fullHold :: Bool, stable :: Maybe Stable
-  , terminal :: Maybe (Status, Integer), targetLock :: Maybe Key
+  , terminal :: Maybe (Status, Integer), targetLocks :: Set Key
   , authority :: Maybe Key, linked :: Maybe Key
   } deriving (Eq, Read, Show)
 
 data Phase = Admitted | Marked Tick | Finished WriteReceipt deriving (Eq, Read, Show)
+
+-- A read's identity versions survive process loss without persisting its reply.
+data ReadStamp = ReadStamp Key Integer Integer (Maybe (Key, Integer))
+  deriving (Eq, Read, Show)
+
+data ReadProgress = ReadIdle | ReadBetween | ReadInFlight ReadStamp Bool
+  deriving (Eq, Read, Show)
 
 data Op = Op
   { intent :: Intent
@@ -59,7 +67,7 @@ data Op = Op
   , reservedPermit :: Integer
   , readWindow :: Maybe Tick
   , readCount :: Int
-  , reading :: Bool
+  , reading :: ReadProgress
   } deriving (Eq, Read, Show)
 
 data Watermark = Watermark (Maybe UTCTime) (Maybe Observation) Integer
@@ -114,6 +122,42 @@ generation uid = maybe 0 (\(Watermark _ _ gen) -> gen) . M.lookup uid . marks
 watermark :: Key -> Ledger -> Maybe UTCTime
 watermark uid l = M.lookup uid (marks l) >>= \(Watermark time _ _) -> time
 
+readStamp :: Key -> Maybe Key -> Ledger -> ReadStamp
+readStamp cid target l = ReadStamp cid (epoch l) (clientVersion cid l)
+  (fmap (\uid -> (uid, generation uid l)) target)
+
+stampCurrent :: ReadStamp -> Ledger -> Bool
+stampCurrent (ReadStamp cid beforeEpoch beforeClient target) l =
+  beforeEpoch == epoch l && beforeClient == clientVersion cid l
+    && maybe True (\(uid, before) -> before == generation uid l) target
+
+-- Unusable current evidence can withdraw a known order's settlement. A
+-- failed discovery has no bound UUID, and stale tickets cannot alter one.
+withdrawRead :: ReadStamp -> Ledger -> Ledger
+withdrawRead stamp@(ReadStamp _ _ _ (Just (uid, _))) l
+  | stampCurrent stamp l, M.member uid (entries l) = invalidate uid l
+withdrawRead _ l = l
+
+-- Global status stops do not depend on order freshness. A 404 exhausts
+-- only a current single-order lookup and never proves absence.
+stopRead :: Key -> Bool -> Int -> Ledger -> Ledger
+stopRead key stillCurrent status l
+  | status == 404 && stillCurrent && kind (intent (lookupOp key l)) /= Replace =
+      updateOp key (\op -> op { readCount = 2 }) l
+  | status /= 404 && status /= 200 && (status < 500 || status >= 600) =
+      l { integrityStop = True }
+  | otherwise = l
+
+finishRead :: Key -> Ledger -> Ledger
+finishRead key = updateOp key (\op -> op { reading = ReadBetween })
+
+abandonRead :: Key -> Ledger -> Ledger
+abandonRead key l = case reading (lookupOp key l) of
+  ReadInFlight stamp sawNotFound ->
+    let stopped' = if sawNotFound then stopRead key (stampCurrent stamp l) 404 l else l
+    in finishRead key (withdrawRead stamp stopped')
+  _ -> l
+
 lookupOp :: Key -> Ledger -> Op
 lookupOp key l = ops l M.! key
 
@@ -123,11 +167,14 @@ updateOp key f l = l { ops = M.adjust f key (ops l) }
 updateEntry :: Key -> (Entry -> Entry) -> Ledger -> Ledger
 updateEntry uid f l = l { entries = M.adjust f uid (entries l) }
 
+claimTarget :: Key -> Key -> Ledger -> Ledger
+claimTarget key uid = updateEntry uid (\e -> e { targetLocks = S.insert key (targetLocks e) })
+
 unlock :: Key -> Op -> Ledger -> Ledger
 unlock key op l = foldr release l (original op : [discovered op | kind (intent op) == Replace])
   where
     release = maybe id (\uid -> updateEntry uid (\e ->
-      if targetLock e == Just key then e { targetLock = Nothing } else e))
+      e { targetLocks = S.delete key (targetLocks e) }))
 
 finish :: Key -> WriteReceipt -> Ledger -> Ledger
 finish key receipt l = updateOp key saveReceipt unlocked
@@ -149,15 +196,16 @@ recover l = M.foldlWithKey' step fresh (ops l)
             Admitted -> finish key NotDispatched state
             Marked _ -> finish key OutcomeUnknown state
             Finished _ -> state
-      in if reading op
-         then updateOp key (\old -> old { reading = False, readCount = 2 }) recovered
-         else recovered
+      in case reading op of
+        ReadIdle -> recovered
+        _ -> updateOp key (\old -> old { reading = ReadIdle, readCount = 2 })
+               (abandonRead key recovered)
 
 install :: Key -> Key -> Ledger -> Ledger
 install key uid l = case expected op of
   Nothing -> l
   Just (cid, t) ->
-    let lock = if kind (intent op) == Replace then Just key else Nothing
+    let lock = if kind (intent op) == Replace then S.singleton key else S.empty
         entry = Entry cid t (original op) 0 True Nothing Nothing lock Nothing Nothing
         added = l { entries = M.insertWith (\_ old -> old) uid entry (entries l) }
     in updateOp key (\old -> old { discovered = Just uid, reservation = 0 }) added
@@ -173,21 +221,54 @@ unusedOrBound key uid l = case M.lookup uid (entries l) of
 
 -- Only a whole, eligible stable read can move the floor or close a hold.
 confirm :: Maybe Key -> Key -> Stable -> Bool -> Ledger -> Ledger
-confirm owner uid proof close l = (updateEntry uid update l)
-  { marks = M.insert uid mark (marks l) }
+confirm owner uid proof close =
+  confirmWithSubmitSettlement owner uid proof close (submitSettlement proof)
+
+-- A committed observation also updates any bound submit in this journal
+-- transaction. A replaced predecessor needs a verified pair to settle.
+confirmWithSubmitSettlement :: Maybe Key -> Key -> Stable -> Bool -> Settlement -> Ledger -> Ledger
+confirmWithSubmitSettlement owner uid proof close value l = (updateEntry uid update l)
+  { marks = M.insert uid mark (marks l)
+  , ops = M.map updateSubmit (ops l)
+  }
   where
     view = stableView proof
     mark = Watermark (Just (orderTime view)) (Just view) (generation uid l + 1)
     update entry = entry
       { floorFill = max (floorFill entry) (cumulativeFill view)
       , stable = Just proof
-      , fullHold = not close
+      , fullHold
+          -- A closure observation cannot release another dispatched
+          -- mutation's conservative charge.
+          = if close && any protectsCharge (targetLocks entry)
+            then fullHold entry
+            else not close
       , authority = case owner of
           Nothing -> authority entry
           Just _ -> owner
       , linked = if close then replacedBy proof else linked entry
       , terminal = if close then Just (observedStatus view, cumulativeFill view) else terminal entry
       }
+
+    protectsCharge key = Just key /= owner && phase (lookupOp key l) /= Admitted
+
+    updateSubmit op
+      | kind (intent op) == Submit, discovered op == Just uid =
+          op { resolution = value
+             , repaired = if value == Unresolved then repaired op else Nothing }
+      | otherwise = op
+
+submitSettlement :: Stable -> Settlement
+submitSettlement proof
+  | status `elem` [Accepted, PendingNew, New, PartiallyFilled] || closed status =
+      OrderConfirmed status (cumulativeFill view)
+  | otherwise = Unresolved
+  where
+    view = stableView proof
+    status = observedStatus view
+
+closed :: Status -> Bool
+closed status = status `elem` [Filled, Canceled, Expired, Rejected]
 
 compatible :: Entry -> Stable -> Bool
 compatible entry proof =
@@ -213,6 +294,7 @@ invalidate uid l = foldr reopen dirtied affected
       | (key, op) <- M.toList (ops l)
       , (lookupEntry uid l >>= authority) == Just key || uid `elem` related op
         || (kind (intent op) == Submit && discovered op == Just uid)
+        || (kind (intent op) == Cancel && original op == Just uid)
       ]
     reopen (key, op) state
       | resolution op == Unresolved = state
@@ -222,11 +304,7 @@ invalidate uid l = foldr reopen dirtied affected
                 Submit -> []
                 Cancel -> maybe [] pure (original op)
                 Replace -> related op
-              relock target = updateEntry target (\e -> e
-                { targetLock = case targetLock e of
-                    Nothing -> Just key
-                    occupied -> occupied })
-              relocked = foldr relock charged targets
+              relocked = foldr (claimTarget key) charged targets
           in updateOp key (\old -> old { resolution = Unresolved, repaired = Just (resolution op) }) relocked
     restore target state = (updateEntry target (\e -> e { stable = Nothing, fullHold = True }) state)
       { marks = M.insert target (Watermark (watermark target state) Nothing (generation target state + 1)) (marks state) }
