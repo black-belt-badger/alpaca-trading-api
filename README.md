@@ -41,3 +41,6 @@ tools and third-party assets retain their own terms. This independent
 project is not affiliated with or endorsed by Alpaca. Names and protocol
 identifiers describe interoperability. No trademark rights, data access
 or account permissions are granted.
+
+The unreleased [day limit buy contract](GUIDE.md#day-limit-buy-contract)
+prepares JSON and checks replies offline. It has no transport.

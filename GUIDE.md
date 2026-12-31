@@ -471,3 +471,34 @@ The offline verification script checks the released caller's four source
 files against the 0.1.0.0 archive, then builds and runs that caller against
 the candidate installed package. The nine operations are a compatibility
 baseline. They do not measure asset, parameter or order-class coverage.
+
+## Day limit buy contract
+
+Unreleased. In `Alpaca.Trading.OrderLifecycle`, prepare a `SubmitLimit`
+with `prepareDayLimitBuy`. Reserve a fresh, case-sensitive client ID
+(1–64 ASCII letters, digits or hyphens) and verify that the symbol names
+an eligible US equity before use. Symbols accept uppercase ASCII letters
+and at most one interior dot or hyphen, up to 16 characters. Shares and
+price in cents must each be positive and fit a signed 64-bit integer.
+Other intents and invalid inputs return `Left InvalidIntent`.
+
+The opaque result fixes a simple buy, day duration and regular hours.
+`submissionBody` renders exact POST bytes. `submissionLookup` uses that
+same ID for recovery. The source archive freezes this exchange in `test/Submission.hs`.
+
+Request to `POST /v2/orders`
+
+```json
+{"symbol":"FIXTURE-A","qty":"10","limit_price":"10.00","side":"buy","type":"limit","time_in_force":"day","order_class":"simple","extended_hours":false,"client_order_id":"fixture-submit"}
+```
+
+Synthetic 200 response
+
+```json
+{"id":"00000000-0000-4000-8000-000000000002","client_order_id":"fixture-submit","symbol":"FIXTURE-A","asset_class":"us_equity","qty":"10","limit_price":"10.00","side":"buy","type":"limit","time_in_force":"day","order_class":"simple","extended_hours":false,"notional":null,"status":"new","filled_qty":"0","filled_avg_price":null,"updated_at":"2026-01-02T03:04:01Z"}
+```
+
+`submissionEvidence` checks identity, terms, lineage, status and fills
+at the reported instant. `submissionDenied` recognizes only a complete
+403 with only code 40310000 and message `insufficient buying power`. Ambiguous results never authorize a retry.
+These functions perform no I/O, reservation, risk checks or dispatch.

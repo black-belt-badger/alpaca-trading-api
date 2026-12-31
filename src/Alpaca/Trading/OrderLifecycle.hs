@@ -3,6 +3,8 @@
 module Alpaca.Trading.OrderLifecycle
   ( Intent(..), Terms(..), WriteReceipt(..), Refusal(..), Admission(..)
   , Settlement(..), Status(..), Observation(..)
+  , DayLimitBuy, prepareDayLimitBuy, submissionBody, submissionLookup, submissionClientId
+  , submissionEvidence, submissionDenied
   , Evidence, decodeEvidence, evidenceOrder, predecessor, successor
   , matchingOrder, observation, refusalEvidence, validFixtureId, validOrderId, orderCost
   ) where
@@ -13,17 +15,18 @@ import Alpaca.Trading.Orders hiding (status)
 import Alpaca.Trading.Read (Presence(..), Token(..))
 import Alpaca.Trading.StrictJSON (decodeBounded)
 import qualified Alpaca.Trading.TradeUpdates as Updates
-import Alpaca.Trading.Wire (validUUID)
+import Alpaca.Trading.Wire (instant, validUUID)
 import Control.Monad (guard)
 import Data.Aeson (Value(..))
 import qualified Data.Aeson.KeyMap as KM
 import Data.Aeson.Types (parseMaybe)
 import Data.ByteString (ByteString)
-import Data.Char (isAscii, isAlphaNum)
+import Data.Char (isAscii, isAlphaNum, isAsciiUpper)
 import Data.Int (Int64)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time (UTCTime)
+import Data.Text.Encoding (encodeUtf8)
 
 -- | Exact whole shares and cents. Validate against run policy at admission.
 data Terms = Terms
@@ -89,7 +92,10 @@ data Evidence = Evidence
   }
 
 decodeEvidence :: ByteString -> Maybe Evidence
-decodeEvidence bytes = do
+decodeEvidence = fmap fst . decodeFields
+
+decodeFields :: ByteString -> Maybe (Evidence, KM.KeyMap Value)
+decodeFields bytes = do
   value@(Object fields) <- either (const Nothing) Just (decodeBounded bytes)
   guard (KM.lookup "extended_hours" fields == Just (Bool False))
   String uid <- KM.lookup "id" fields
@@ -100,7 +106,8 @@ decodeEvidence bytes = do
         Just Null -> Just Nothing
         Just (String t) | validUUID t -> Just (Just (T.toLower t))
         _ -> Nothing
-  Evidence parsed <$> link "replaces" <*> link "replaced_by"
+  evidence <- Evidence parsed <$> link "replaces" <*> link "replaced_by"
+  pure (evidence, fields)
 
 -- | Check a complete definitive error envelope used by the fixture.
 -- The status alone does not establish a definitive response.
@@ -193,3 +200,109 @@ normalized value =
         <> (if T.null fraction then "" else "." <> fraction)
   in if rendered == "0" then rendered
      else T.takeWhile (== '-') whole <> rendered
+
+-- | Validated regular-hours US equity buy. Only 'prepareDayLimitBuy' can
+-- construct it. It conveys no permission to trade.
+data DayLimitBuy = DayLimitBuy Text Terms (TradingRead Order)
+
+-- | Accept a submit intent for a caller-verified US equity. The symbol
+-- subset is uppercase ASCII letters with one optional dot or hyphen
+-- between groups, at most 16 characters. The caller reserves a unique ID.
+prepareDayLimitBuy :: Intent -> Either Refusal DayLimitBuy
+prepareDayLimitBuy (SubmitLimit cid terms)
+  | validFixtureId cid && ticker (symbol terms)
+  , positive (shares terms) && positive (cents terms)
+  , Right lookupRequest <- orderByClientId cid =
+      Right (DayLimitBuy cid terms lookupRequest)
+  where
+    positive n = n > 0 && n <= toInteger (maxBound :: Int64)
+    ticker s = T.compareLength s 16 /= GT &&
+      case T.split (\c -> c == '.' || c == '-') s of
+        [a] -> letters a
+        [a,b] -> letters a && letters b
+        _ -> False
+    letters t = not (T.null t) && T.all isAsciiUpper t
+prepareDayLimitBuy _ = Left InvalidIntent
+
+-- | Exact JSON bytes for POST /v2/orders. The two variable strings have
+-- restricted ASCII alphabets without JSON metacharacters.
+submissionBody :: DayLimitBuy -> ByteString
+submissionBody (DayLimitBuy cid terms _) = encodeUtf8 $ T.concat
+  [ "{\"symbol\":\"", symbol terms, "\",\"qty\":\"", number (shares terms)
+  , "\",\"limit_price\":\"", number dollars, ".", T.justifyRight 2 '0' (number fraction)
+  , "\",\"side\":\"buy\",\"type\":\"limit\",\"time_in_force\":\"day\""
+  , ",\"order_class\":\"simple\",\"extended_hours\":false,\"client_order_id\":\"", cid, "\"}"
+  ]
+  where
+    number = T.pack . show
+    (dollars, fraction) = cents terms `divMod` 100
+
+-- | Typed GET by the same client order ID, for ambiguous submission outcomes.
+submissionLookup :: DayLimitBuy -> TradingRead Order
+submissionLookup (DayLimitBuy _ _ request) = request
+
+-- | The caller's exact, case-sensitive correlation ID.
+submissionClientId :: DayLimitBuy -> Text
+submissionClientId (DayLimitBuy cid _ _) = cid
+
+-- | Validate an acknowledgement or lookup from the original response bytes.
+-- Reject other orders, replacement lineage and inconsistent observations.
+-- A matching observation describes state at the returned time only.
+submissionEvidence :: DayLimitBuy -> ByteString -> Maybe (Text, Observation)
+submissionEvidence (DayLimitBuy cid terms _) bytes = do
+  (evidence, fields) <- decodeFields bytes
+  guard (predecessor evidence == Nothing && successor evidence == Nothing)
+  let raw = evidenceOrder evidence
+      simple = case orderClass raw of
+        Just (Known "") -> raw {orderClass = Just (Known "simple")}
+        _ -> raw
+  uid <- matchingOrder cid terms evidence{evidenceOrder = simple}
+  observed <- observation uid terms simple
+  let at key = case KM.lookup key fields of
+        Nothing -> Just Nothing
+        Just Null -> Just Nothing
+        Just value -> Just <$> parseMaybe instant value
+      before a b = and [x <= y | Just x <- [a], Just y <- [b]]
+      updated = Just (orderTime observed)
+      submitted = submittedAt simple
+  created <- at "created_at"
+  -- Alpaca can stamp submission before creating its order record.
+  expires <- at "expires_at"
+  guard (before submitted updated && before created updated &&
+         before submitted expires && before created expires)
+  let consistent (key, expected) = do
+        stamp <- at key
+        guard (stamp == Nothing || (observedStatus observed == expected &&
+          before created stamp && before submitted stamp && before stamp updated))
+  mapM_ consistent [("filled_at",Filled),("canceled_at",Canceled),("expired_at",Expired),
+                    ("failed_at",Rejected),("replaced_at",Replaced)]
+  guard (filledAt simple /= ExplicitNull || observedStatus observed /= Filled)
+  guard (KM.lookup "position_intent" fields `elem`
+    [Nothing,Just Null,Just (String "buy_to_open"),Just (String "buy_to_close")])
+  guard (KM.lookup "origin" fields `elem` [Nothing,Just Null,Just (String "client")])
+  guard (KM.lookup "order_type" fields `elem` [Nothing,Just Null,Just (String "limit")])
+  guard (all (\key -> KM.lookup key fields `elem` [Nothing,Just Null])
+    ["trail_price","trail_percent","hwm","event_outcome","ratio_qty","broker_reason"])
+  guard (observedStatus observed `notElem` [Replaced, PendingReplace])
+  guard (observedStatus observed /= PendingCancel || cumulativeFill observed < shares terms)
+  Present capPrice <- pure (limitPrice simple)
+  case filledAvgPrice simple of
+    Present avg -> guard (Updates.compareDecimal avg capPrice /= GT)
+    _ -> pure ()
+  guard (case (cumulativeFill observed, fillAverage observed) of
+    (0, Nothing) -> True
+    (0, Just Nothing) -> True
+    (0, _) -> False
+    (_, Just (Just avg)) -> avg /= "0"
+    _ -> False)
+  pure (uid, observed)
+
+-- | The exact paper insufficient-buying-power denial. Other errors,
+-- including duplicate IDs, require reconciliation.
+submissionDenied :: Int -> ByteString -> Bool
+submissionDenied 403 bytes = case decodeBounded bytes of
+  Right (Object fields) | Just (Number 40310000) <- KM.lookup "code" fields
+    , Just (String "insufficient buying power") <- KM.lookup "message" fields ->
+      KM.size fields == 2
+  _ -> False
+submissionDenied _ _ = False
