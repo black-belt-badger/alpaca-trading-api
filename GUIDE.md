@@ -265,8 +265,9 @@ server indicates a candidate for verification. Account permission and a
 successful call are separate questions.
 
 - **Paper** shows prior evidence (yes), a documented server only (listed),
-  a product needing separate confirmation (check), a deprecated route
-  (legacy) or an explicit exclusion (no).
+  a deprecated route (legacy) or an explicit exclusion (no). The schemas
+  include the paper server even on legacy and excluded rows. The route
+  descriptions take precedence. Specialist permissions remain unverified.
 - **Permission** names the action or product prerequisite. Use paper
   credentials and check account restrictions, approval level and instrument
   eligibility before assuming access. No account was queried for this audit.
@@ -320,24 +321,24 @@ successful call are separate questions.
 | [GET `/v2/clock`](https://docs.alpaca.markets/us/reference/legacyclock.md) | yes | market hours | read | nine | pass | 0.1.0.0 |
 | [GET `/v3/calendar/{market}`](https://docs.alpaca.markets/us/reference/calendar-2.md) | listed | market hours | none | none | — | — |
 | [GET `/v3/clock`](https://docs.alpaca.markets/us/reference/clock-1.md) | listed | market hours | none | none | — | — |
-| [GET `/v2/wallets`](https://docs.alpaca.markets/us/reference/listcryptofundingwallets.md) | check | crypto funding | none | none | — | — |
-| [GET `/v2/wallets/transfers`](https://docs.alpaca.markets/us/reference/listcryptofundingtransfers.md) | check | crypto funding | none | none | — | — |
-| [GET `/v2/wallets/transfers/{transfer_id}`](https://docs.alpaca.markets/us/reference/getcryptofundingtransfer.md) | check | crypto funding | none | none | — | — |
-| [GET `/v2/wallets/whitelists`](https://docs.alpaca.markets/us/reference/listwhitelistedaddress.md) | check | crypto funding | none | none | — | — |
-| [POST `/v2/wallets/whitelists`](https://docs.alpaca.markets/us/reference/createwhitelistedaddress.md) | check | crypto funding | none | none | — | — |
-| [DELETE `/v2/wallets/whitelists/{whitelisted_address_id}`](https://docs.alpaca.markets/us/reference/deletewhitelistedaddress.md) | check | crypto funding | none | none | — | — |
-| [GET `/v2/wallets/fees/estimate`](https://docs.alpaca.markets/us/reference/getcryptotransferestimate.md) | check | crypto funding | none | none | — | — |
-| [GET `/v2/wallets/travel-rule/vasps`](https://docs.alpaca.markets/us/reference/searchvasps-1.md) | check | crypto funding | none | none | — | — |
-| [PATCH `/v2/wallets/whitelists/{whitelisted_address_id}/travel-rule-info`](https://docs.alpaca.markets/us/reference/updatewhitelistedaddresstravelruleinfo-1.md) | check | crypto funding | none | none | — | — |
-| [POST `/v2/tokenization/mint`](https://docs.alpaca.markets/us/reference/posttokenizationmint.md) | check | authorized participant | none | none | — | — |
-| [GET `/v2/tokenization/requests`](https://docs.alpaca.markets/us/reference/gettokenizationrequests.md) | check | authorized participant | none | none | — | — |
-| [GET `/v2/tokenization/requests/{tokenization_request_id}`](https://docs.alpaca.markets/us/reference/gettokenizationrequest.md) | check | authorized participant | none | none | — | — |
-| [GET `/v2/tokenization/requests:by_client_request_id`](https://docs.alpaca.markets/us/reference/gettokenizationrequestbyclientrequestid.md) | check | authorized participant | none | none | — | — |
+| [GET `/v2/wallets`](https://docs.alpaca.markets/us/reference/listcryptofundingwallets.md) | listed | crypto funding | none | none | — | — |
+| [GET `/v2/wallets/transfers`](https://docs.alpaca.markets/us/reference/listcryptofundingtransfers.md) | listed | crypto funding | none | none | — | — |
+| [GET `/v2/wallets/transfers/{transfer_id}`](https://docs.alpaca.markets/us/reference/getcryptofundingtransfer.md) | listed | crypto funding | none | none | — | — |
+| [GET `/v2/wallets/whitelists`](https://docs.alpaca.markets/us/reference/listwhitelistedaddress.md) | listed | crypto funding | none | none | — | — |
+| [POST `/v2/wallets/whitelists`](https://docs.alpaca.markets/us/reference/createwhitelistedaddress.md) | listed | crypto funding | none | none | — | — |
+| [DELETE `/v2/wallets/whitelists/{whitelisted_address_id}`](https://docs.alpaca.markets/us/reference/deletewhitelistedaddress.md) | listed | crypto funding | none | none | — | — |
+| [GET `/v2/wallets/fees/estimate`](https://docs.alpaca.markets/us/reference/getcryptotransferestimate.md) | listed | crypto funding | none | none | — | — |
+| [GET `/v2/wallets/travel-rule/vasps`](https://docs.alpaca.markets/us/reference/searchvasps-1.md) | listed | crypto funding | none | none | — | — |
+| [PATCH `/v2/wallets/whitelists/{whitelisted_address_id}/travel-rule-info`](https://docs.alpaca.markets/us/reference/updatewhitelistedaddresstravelruleinfo-1.md) | listed | crypto funding | none | none | — | — |
+| [POST `/v2/tokenization/mint`](https://docs.alpaca.markets/us/reference/posttokenizationmint.md) | listed | authorized participant | none | none | — | — |
+| [GET `/v2/tokenization/requests`](https://docs.alpaca.markets/us/reference/gettokenizationrequests.md) | listed | authorized participant | none | none | — | — |
+| [GET `/v2/tokenization/requests/{tokenization_request_id}`](https://docs.alpaca.markets/us/reference/gettokenizationrequest.md) | listed | authorized participant | none | none | — | — |
+| [GET `/v2/tokenization/requests:by_client_request_id`](https://docs.alpaca.markets/us/reference/gettokenizationrequestbyclientrequestid.md) | listed | authorized participant | none | none | — | — |
 | [GET `/v1/locates`](https://docs.alpaca.markets/us/reference/listlocates.md) | no | stock borrow | none | none | — | — |
 | [POST `/v1/locates`](https://docs.alpaca.markets/us/reference/createlocates.md) | no | stock borrow | none | none | — | — |
 | [GET `/v1/locates/{locate_id}`](https://docs.alpaca.markets/us/reference/getlocate.md) | no | stock borrow | none | none | — | — |
 | [GET `/v1/locates/quotes`](https://docs.alpaca.markets/us/reference/listlocatequotes.md) | no | stock borrow | none | none | — | — |
-| [GET `/v2beta1/events/activities`](https://docs.alpaca.markets/us/reference/subscribetoactivitiessse.md) | check | activity stream | none | none | — | — |
+| [GET `/v2beta1/events/activities`](https://docs.alpaca.markets/us/reference/subscribetoactivitiessse.md) | listed | activity stream | none | none | — | — |
 
 ### Order submission by asset and class
 
@@ -427,6 +428,25 @@ No write is published. The model runs only against synthetic fixtures.
   of HTTP 207. A single close-all response can contain successful closing
   orders and individual failures. Preserve each status and error and
   reconcile outstanding positions separately.
+
+### Specialist operations
+
+- A wallet lookup without an asset lists existing wallets. Supplying an
+  asset to `GET /v2/wallets` can create a wallet. Exclude that variant
+  from read-only rehearsals. Withdrawal address changes need separate
+  permission, chain and travel-rule checks. A fee estimate does not transfer
+  funds.
+- Minting needs authorized participant access. Test a distinct
+  `Idempotency-Key` per logical mint. Repeating the same key and body
+  returns the original request. A changed body under that key yields 422.
+  Use the client request ID lookup when the outcome is unclear. Never
+  assume an unkeyed retry is safe.
+- All four locate descriptions exclude paper accounts. Their presence
+  under a shared server list does not override this restriction.
+- Activity SSE needs a streaming consumer. Choose a timestamp or an ID
+  cursor, never both. An end bound requires the matching start cursor.
+  Without a start cursor there is no history. A bounded query ends at its
+  cutoff. Check continuity separately from order WebSocket recovery.
 
 ### Streams and remaining work
 
