@@ -104,4 +104,13 @@ changeTests = do
   check "conflicting snapshots" (isNothing (confirmReplacement change (assetA ack) (assetB old) new))
   check "contradictory position" (isNothing (confirmReplacement change
     (field "position_intent" "buy_to_open" ack) old (field "position_intent" "buy_to_close" new)))
+  let at key sec = field key ("2026-01-02T03:04:" <> sec <> "Z")
+  check "stale cancellation" (isNothing (cancellationEvidence pending (at "canceled_at" "02" canceled)))
+  check "ordered cancellation" (not (isNothing (cancellationEvidence pending (at "canceled_at" "04" canceled))))
+  check "reversed race" (isNothing (confirm (at "filled_at" "03" lost) (at "failed_at" "02" rejected)))
+  check "ordered race" (not (isNothing (confirm (at "filled_at" "03" lost) (at "failed_at" "04" rejected))))
+  forM_ ["created_at","submitted_at","expires_at"] $ \key ->
+    check "changed order times" (isNothing (confirmReplacement change (at key "02" ack) old (at key "03" new)))
+  (_,_,sparse) <- require "retain timestamps" (confirmReplacement change (at "created_at" "02" ack) old new)
+  check "cross-operation timestamp" (isNothing (cancellationEvidence sparse (at "created_at" "03" closing)))
   putStrLn "PASS pending cancellation, partial fills, competing fill and successor cancellation"

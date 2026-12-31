@@ -28,6 +28,7 @@ import Data.ByteString (ByteString)
 import Data.Char (isAscii, isAlphaNum, isAsciiUpper)
 import Data.Int (Int64)
 import Data.Ratio ((%))
+import Data.Maybe (catMaybes, listToMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time (UTCTime)
@@ -288,7 +289,8 @@ inspectOrder buy@(DayLimitBuy cid terms _) expectedParent bytes = do
         stamp <- at key
         guard (stamp == Nothing || (observedStatus observed == expected &&
           before created stamp && before submitted stamp && before stamp updated))
-  mapM_ consistent [("filled_at",Filled),("canceled_at",Canceled),("expired_at",Expired),
+        pure stamp
+  stamps <- mapM consistent [("filled_at",Filled),("canceled_at",Canceled),("expired_at",Expired),
                     ("failed_at",Rejected),("replaced_at",Replaced)]
   guard (filledAt simple /= ExplicitNull || observedStatus observed /= Filled)
   guard (KM.lookup "position_intent" fields `elem`
@@ -315,7 +317,8 @@ inspectOrder buy@(DayLimitBuy cid terms _) expectedParent bytes = do
       position = case KM.lookup "position_intent" fields of
         Just (String value) -> Just value
         _ -> Nothing
-  pure (TrackedOrder buy uid (predecessor evidence) observed (asset,position), successor evidence)
+      times = Times created submitted expires (listToMaybe (catMaybes stamps))
+  pure (TrackedOrder buy uid (predecessor evidence) observed (Facts (asset,position) times), successor evidence)
 
 -- | The exact paper insufficient-buying-power denial. Other errors,
 -- including duplicate IDs, require reconciliation.
@@ -329,7 +332,10 @@ submissionDenied _ _ = False
 
 -- | An observed original or a successor confirmed by both REST reads.
 -- Retain this value to bind later evidence to the same terms and lineage.
-data TrackedOrder = TrackedOrder DayLimitBuy Text (Maybe Text) Observation Identity
+data TrackedOrder = TrackedOrder DayLimitBuy Text (Maybe Text) Observation Facts
+
+data Facts = Facts Identity Times
+data Times = Times (Maybe UTCTime) (Maybe UTCTime) (Maybe UTCTime) (Maybe UTCTime)
 
 type Identity = (Maybe Text, Maybe Text)
 
@@ -389,12 +395,47 @@ candidate isAck (Replacement original buy) bytes = do
 mergeIdentity :: [TrackedOrder] -> Maybe Identity
 mergeIdentity snapshots = (,) <$> known fst <*> known snd
   where
-    known field = case [value | TrackedOrder _ _ _ _ ident <- snapshots, Just value <- [field ident]] of
+    known field = case [value | TrackedOrder _ _ _ _ (Facts ident _) <- snapshots, Just value <- [field ident]] of
       [] -> Just Nothing
       x:xs -> guard (all (== x) xs) >> pure (Just x)
 
 retain :: Identity -> TrackedOrder -> TrackedOrder
-retain ident (TrackedOrder buy uid parent view _) = TrackedOrder buy uid parent view ident
+retain ident (TrackedOrder buy uid parent view (Facts _ times)) =
+  TrackedOrder buy uid parent view (Facts ident times)
+
+timeline :: TrackedOrder -> Times
+timeline (TrackedOrder _ _ _ _ (Facts _ times)) = times
+
+terminalTime :: TrackedOrder -> Maybe UTCTime
+terminalTime orderView = case timeline orderView of Times _ _ _ stamp -> stamp
+
+-- Keep immutable timestamps within a single order, never across UUIDs.
+refresh :: TrackedOrder -> TrackedOrder -> Maybe TrackedOrder
+refresh prior current@(TrackedOrder buy uid parent view (Facts ident _)) = do
+  guard (advances prior current)
+  let Times a b c d = timeline prior
+      Times e f g h = timeline current
+      merge Nothing y = Just y
+      merge x Nothing = Just x
+      merge x y = guard (x == y) >> pure x
+  created <- merge a e
+  submitted <- merge b f
+  expires <- merge c g
+  ended <- merge d h
+  let previous = trackedObservation prior
+      prevTime = orderTime previous
+      earliest = case observedStatus previous of
+        Filled -> Nothing
+        Rejected -> Nothing
+        Canceled -> Nothing
+        Replaced -> Nothing
+        Expired -> Nothing
+        _ -> Just prevTime
+  guard (and [start <= stop | start <- catMaybes [created,submitted],
+                              stop <- prevTime : catMaybes [expires,ended]])
+  guard (and [start <= stop | Just start <- [earliest], Just stop <- [ended]])
+  guard (observedStatus previous /= observedStatus view || maybe True (<= prevTime) ended)
+  pure (TrackedOrder buy uid parent view (Facts ident (Times created submitted expires ended)))
 
 -- Require consistent cumulative evidence. Equal timestamps cannot order
 -- conflicting events. Never promote a terminal observation to another state.
@@ -436,9 +477,13 @@ confirmReplacement :: Replacement -> ByteString -> ByteString -> ByteString
                    -> Maybe (Settlement, TrackedOrder, TrackedOrder)
 confirmReplacement change@(Replacement original@(TrackedOrder buy _ _ _ _) _) ack oldBytes newBytes = do
   proposed <- candidate True change ack
-  (old,next) <- inspectOrder buy (== Nothing) oldBytes
-  new <- candidate False change newBytes
-  guard (advances original old && advances proposed new)
+  (first,next) <- inspectOrder buy (== Nothing) oldBytes
+  old <- refresh original first
+  new <- candidate False change newBytes >>= refresh proposed
+  let Times created submitted _ ended = timeline new
+      priorTime = orderTime (trackedObservation original)
+  guard (all (>= priorTime) (catMaybes [created,submitted,ended]))
+  guard (and [a <= b | Just a <- [terminalTime old], Just b <- [terminalTime new]])
   ident <- mergeIdentity [original,proposed,old,new]
   let a = trackedObservation old
       b = trackedObservation new
@@ -463,10 +508,11 @@ cancellationEvidence :: TrackedOrder -> ByteString -> Maybe TrackedOrder
 cancellationEvidence prior@(TrackedOrder buy _ parent view _) bytes = do
   guard (cancelEligible prior || observedStatus view == PendingCancel)
   (current@(TrackedOrder _ _ _ observed _),next) <- inspectOrder buy (== parent) bytes
-  guard (next == Nothing && advances prior current)
+  guard (next == Nothing)
+  fresh <- refresh prior current
   guard (observedStatus observed `elem` [New, PartiallyFilled, PendingCancel, Canceled, Filled, Expired])
   ident <- mergeIdentity [prior,current]
-  pure (retain ident current)
+  pure (retain ident fresh)
 
 -- | Neither the DELETE receipt nor a pending status confirms cancellation.
 cancellationResult :: TrackedOrder -> Settlement
