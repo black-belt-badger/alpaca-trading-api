@@ -8,6 +8,7 @@ module Alpaca.Trading.OrderLifecycle
   , TrackedOrder, trackOrder, trackedId, trackedObservation
   , Replacement, prepareReplacement, replacementBody, replacementOriginal
   , replacementId, confirmReplacement
+  , cancelEligible, cancellationEvidence, cancellationResult
   , Evidence, decodeEvidence, evidenceOrder, predecessor, successor
   , matchingOrder, observation, refusalEvidence, validFixtureId, validOrderId, orderCost
   ) where
@@ -419,3 +420,29 @@ confirmReplacement change@(Replacement original@(TrackedOrder buy _ _ _ _) _) ac
     (Filled, Rejected) | next == Nothing -> Just (ReplacementRejected oldId newId)
     _ -> Nothing
   pure (result,old,new)
+
+-- | Only currently open originals and confirmed successors can be canceled.
+-- Pending cancellation can be observed but must not be sent again.
+cancelEligible :: TrackedOrder -> Bool
+cancelEligible target = observedStatus (trackedObservation target) `elem` [New, PartiallyFilled]
+
+-- | Validate a fresh GET against the prior snapshot, including any
+-- predecessor. Retain the known asset ID when a later read omits it.
+cancellationEvidence :: TrackedOrder -> ByteString -> Maybe TrackedOrder
+cancellationEvidence prior@(TrackedOrder buy _ parent view asset) bytes = do
+  guard (cancelEligible prior || observedStatus view == PendingCancel)
+  (current@(TrackedOrder _ uid _ observed ident),next) <- inspectOrder buy parent bytes
+  guard (next == Nothing && advances prior current)
+  guard (observedStatus observed `elem` [New, PartiallyFilled, PendingCancel, Canceled, Filled, Expired])
+  pure (TrackedOrder buy uid parent observed (maybe asset Just ident))
+
+-- | Neither the DELETE receipt nor a pending status confirms cancellation.
+cancellationResult :: TrackedOrder -> Settlement
+cancellationResult target = case observedStatus view of
+  Canceled -> CancelObserved quantity
+  Filled -> TargetClosed Filled quantity
+  Expired -> TargetClosed Expired quantity
+  _ -> Unresolved
+  where
+    view = trackedObservation target
+    quantity = cumulativeFill view

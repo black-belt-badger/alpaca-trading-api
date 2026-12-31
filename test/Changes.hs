@@ -60,3 +60,22 @@ changeTests = do
     check "inconsistent pair" (isNothing (confirm a b))
   check "wrong acknowledgement" (isNothing (replacementId change (alter (encodeUtf8 newId) (encodeUtf8 oldId) ack)))
   putStrLn "PASS replacement price, reciprocal identities, fill race and incomplete evidence"
+  let partial = snapshot False "partially_filled" "3" "02"
+      waiting = snapshot False "pending_cancel" "3" "03"
+      canceled = snapshot False "canceled" "3" "04"
+  open <- require "partial" (trackOrder buy oldId partial)
+  pending <- require "pending" (cancellationEvidence open waiting)
+  final <- require "canceled" (cancellationEvidence pending canceled)
+  filled <- require "filled" (cancellationEvidence pending (snapshot False "filled" "10" "04"))
+  check "eligibility" (cancelEligible open && cancelEligible child &&
+    all (not . cancelEligible) [pending,final,filled,prior])
+  check "quantities" (cancellationResult pending == Unresolved &&
+    cancellationResult final == CancelObserved 3 && cancellationResult filled == TargetClosed Filled 10)
+  forM_ [partial,alter ":04Z" ":03Z" canceled,alter "\"3\"" "\"2\"" canceled,
+         alter "9.75" "9.77" canceled,alter (encodeUtf8 oldId) (encodeUtf8 newId) canceled,
+         alter "fixture-submit" "fixture-next" canceled, B.init canceled] $ \bad ->
+    check "cancel conflicts" (isNothing (cancellationEvidence pending bad))
+  closed <- require "cancel successor" (cancellationEvidence child (snapshot True "canceled" "2" "05"))
+  check "successor quantity" (cancellationResult closed == CancelObserved 2)
+  check "missing lineage" (isNothing (cancellationEvidence child (alter "replaces" "missing" (snapshot True "canceled" "2" "05"))))
+  putStrLn "PASS pending cancellation, partial fills, competing fill and successor cancellation"

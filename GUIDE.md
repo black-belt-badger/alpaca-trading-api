@@ -502,3 +502,25 @@ Synthetic 200 response
 at the reported instant. `submissionDenied` recognizes only a complete
 403 with only code 40310000 and message `insufficient buying power`. Ambiguous results never authorize a retry.
 These functions perform no I/O, reservation, risk checks or dispatch.
+
+## Price replacement and cancellation
+
+Unreleased, pure contracts for one original and one successor. Bind a
+fresh original GET to the expected buy and UUID with `trackOrder`.
+Use `prepareReplacement` with a fresh client ID and a new limit in cents.
+This subset changes only the price of an unfilled order in the new state.
+It refuses reused IDs, unchanged prices, invalid amounts and other states.
+Reserve IDs and serialize writes outside the library.
+
+`replacementId` identifies a candidate from the PATCH reply.
+`confirmReplacement` takes that reply and two GET bodies, original first.
+The original must be replaced with zero fills and link to a successor
+that points back and has advanced beyond acceptance. A filled original
+and rejected successor establish a lost race. Missing, stale, mismatched
+or contradictory evidence cannot confirm a pair.
+
+Use `cancelEligible` for a new or partially filled original or confirmed
+successor. Feed each later GET through `cancellationEvidence` using the
+last accepted snapshot. `cancellationResult` preserves the cumulative fill
+on cancellation, expiration or a competing fill. Pending remains unresolved.
+A receipt alone never establishes the outcome. These functions do no I/O.
