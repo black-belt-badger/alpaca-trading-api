@@ -68,4 +68,16 @@ submissionTests = do
   check "mixed envelope" (not (submissionDenied 403 (B.init denial <> ",\"status\":\"new\"}")))
   check "fill average" (submissionEvidence buy (filled "9.999") /= Nothing &&
     all ((== Nothing) . submissionEvidence buy . filled) ["0","-1","10.001"])
+  let stamp bytes key time = B.init bytes <> ",\"" <> key <> "\":" <> time <> "}"
+      prior = "\"2026-01-02T03:04:00Z\""
+      later = "\"2026-01-02T03:04:02Z\""
+      complete = filled "10"
+  check "consistent fill time" (submissionEvidence buy (stamp complete "filled_at" prior) /= Nothing)
+  forM_ [stamp reply key prior | key <- ["filled_at","canceled_at","expired_at","failed_at","replaced_at"]]
+    $ \bytes -> check "conflicting terminal time" (submissionEvidence buy bytes == Nothing)
+  forM_ [stamp complete "filled_at" later, stamp complete "filled_at" "null",
+         stamp reply "submitted_at" later, stamp reply "created_at" later,
+         stamp (stamp complete "filled_at" prior) "submitted_at" "\"2026-01-02T03:04:01Z\"",
+         stamp reply "order_type" "\"market\"",stamp reply "trail_price" "\"5\""]
+    $ \bytes -> check "inconsistent order" (submissionEvidence buy bytes == Nothing)
   putStrLn "PASS day limit buy, exact bytes, identity, zero dispatch on refusals and matching evidence"

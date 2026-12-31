@@ -15,7 +15,7 @@ import Alpaca.Trading.Orders hiding (status)
 import Alpaca.Trading.Read (Presence(..), Token(..))
 import Alpaca.Trading.StrictJSON (decodeBounded)
 import qualified Alpaca.Trading.TradeUpdates as Updates
-import Alpaca.Trading.Wire (validUUID)
+import Alpaca.Trading.Wire (instant, validUUID)
 import Control.Monad (guard)
 import Data.Aeson (Value(..))
 import qualified Data.Aeson.KeyMap as KM
@@ -92,7 +92,10 @@ data Evidence = Evidence
   }
 
 decodeEvidence :: ByteString -> Maybe Evidence
-decodeEvidence bytes = do
+decodeEvidence = fmap fst . decodeFields
+
+decodeFields :: ByteString -> Maybe (Evidence, KM.KeyMap Value)
+decodeFields bytes = do
   value@(Object fields) <- either (const Nothing) Just (decodeBounded bytes)
   guard (KM.lookup "extended_hours" fields == Just (Bool False))
   String uid <- KM.lookup "id" fields
@@ -103,7 +106,8 @@ decodeEvidence bytes = do
         Just Null -> Just Nothing
         Just (String t) | validUUID t -> Just (Just (T.toLower t))
         _ -> Nothing
-  Evidence parsed <$> link "replaces" <*> link "replaced_by"
+  evidence <- Evidence parsed <$> link "replaces" <*> link "replaced_by"
+  pure (evidence, fields)
 
 -- | Check a complete definitive error envelope used by the fixture.
 -- The status alone does not establish a definitive response.
@@ -246,7 +250,7 @@ submissionClientId (DayLimitBuy cid _ _) = cid
 -- A matching observation describes state at the returned time only.
 submissionEvidence :: DayLimitBuy -> ByteString -> Maybe (Text, Observation)
 submissionEvidence (DayLimitBuy cid terms _) bytes = do
-  evidence <- decodeEvidence bytes
+  (evidence, fields) <- decodeFields bytes
   guard (predecessor evidence == Nothing && successor evidence == Nothing)
   let raw = evidenceOrder evidence
       simple = case orderClass raw of
@@ -254,6 +258,25 @@ submissionEvidence (DayLimitBuy cid terms _) bytes = do
         _ -> raw
   uid <- matchingOrder cid terms evidence{evidenceOrder = simple}
   observed <- observation uid terms simple
+  let at key = case KM.lookup key fields of
+        Nothing -> Just Nothing
+        Just Null -> Just Nothing
+        Just value -> Just <$> parseMaybe instant value
+      before a b = and [x <= y | Just x <- [a], Just y <- [b]]
+      updated = Just (orderTime observed)
+      submitted = submittedAt simple
+  created <- at "created_at"
+  guard (before created submitted && before submitted updated && before created updated)
+  let consistent (key, expected) = do
+        stamp <- at key
+        guard (stamp == Nothing || (observedStatus observed == expected &&
+          before created stamp && before submitted stamp && before stamp updated))
+  mapM_ consistent [("filled_at",Filled),("canceled_at",Canceled),("expired_at",Expired),
+                    ("failed_at",Rejected),("replaced_at",Replaced)]
+  guard (filledAt simple /= ExplicitNull || observedStatus observed /= Filled)
+  guard (KM.lookup "order_type" fields `elem` [Nothing,Just Null,Just (String "limit")])
+  guard (all (\key -> KM.lookup key fields `elem` [Nothing,Just Null])
+    ["trail_price","trail_percent","hwm"])
   guard (observedStatus observed `notElem` [Replaced, PendingReplace])
   guard (observedStatus observed /= PendingCancel || cumulativeFill observed < shares terms)
   Present capPrice <- pure (limitPrice simple)
