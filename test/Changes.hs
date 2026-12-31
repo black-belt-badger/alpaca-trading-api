@@ -122,14 +122,18 @@ changeTests = do
   let at key sec = field key ("2026-01-02T03:04:" <> sec <> "Z")
   check "stale cancellation" (isNothing (cancellationEvidence pending (at "canceled_at" "02" canceled)))
   check "ordered cancellation" (not (isNothing (cancellationEvidence pending (at "canceled_at" "04" canceled))))
-  check "reversed race" (isNothing (confirm (at "filled_at" "03" lost) (at "failed_at" "02" rejected)))
   let lateFill = snapshot False "filled" "10" "05"
       lateReplace = snapshot False "replaced" "0" "05"
-  check "sparse reversed race" (isNothing (confirm (at "filled_at" "05" lateFill) rejected) &&
-    isNothing (confirm lateFill rejected))
+  forM_ [confirm (at "filled_at" "03" lost) (at "failed_at" "02" rejected),
+         confirm (at "filled_at" "05" lateFill) rejected,confirm lateFill rejected,
+         recoverReplacement change lateFill rejected,
+         confirmReplacement change (snapshot True "rejected" "0" "02") lost rejected] $ \pair -> do
+    (decision,observed,_) <- require "retain later full fill" pair
+    check "no inferred race" (decision == Unresolved && cumulativeFill (trackedObservation observed) == 10)
   check "late replacement" (isNothing (confirm (at "replaced_at" "05" lateReplace) new))
-  check "early rejected receipt" (isNothing (confirmReplacement change
-    (snapshot True "rejected" "0" "02") lost rejected))
+  check "changed expiry" (isNothing (confirm (at "expires_at" "50" old) (at "expires_at" "55" new)))
+  (_,_,withExpiry) <- require "shared expiry" (confirm (at "expires_at" "50" old) new)
+  check "expiration survives sparse reads" (isNothing (cancellationEvidence withExpiry (at "expires_at" "55" closing)))
   check "ordered race" (not (isNothing (confirm (at "filled_at" "03" lost) (at "failed_at" "04" rejected))))
   forM_ ["created_at","submitted_at","expires_at"] $ \key ->
     check "changed order times" (isNothing (confirmReplacement change (at key "02" ack) old (at key "03" new)))

@@ -524,6 +524,9 @@ or contradictory evidence cannot confirm a pair. When terminal timestamps
 are unavailable, confirmation of replacement or a full-fill race
 conservatively requires ordered snapshots. A still-open original can
 continue to fill after rejection. Its later partial fills are retained.
+If the original fills in full after rejection, both snapshots are returned
+with `Unresolved`. The fill cannot explain the earlier rejection. A price
+change preserves the day expiration across both order UUIDs.
 A later repeat observation cannot override an earlier conflicting one.
 
 Use `cancelEligible` for a new or partially filled original or confirmed

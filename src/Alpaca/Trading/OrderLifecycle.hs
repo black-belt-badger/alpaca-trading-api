@@ -392,16 +392,22 @@ candidate isAck (Replacement original buy) bytes = do
 
 -- A missing field cannot erase an earlier observation. Merge independently
 -- because the asset UUID and position intent may arrive in different reads.
-mergeIdentity :: [TrackedOrder] -> Maybe Identity
-mergeIdentity snapshots = (,) <$> known fst <*> known snd
-  where
-    known field = case [value | TrackedOrder _ _ _ _ (Facts ident _) <- snapshots, Just value <- [field ident]] of
-      [] -> Just Nothing
-      x:xs -> guard (all (== x) xs) >> pure (Just x)
+mergeIdentity :: [TrackedOrder] -> Maybe (Identity, Maybe UTCTime)
+mergeIdentity snapshots = do
+  let identities = [ident | TrackedOrder _ _ _ _ (Facts ident _) <- snapshots]
+      times = map timeline snapshots
+      known [] = Just Nothing
+      known (x:xs) = guard (all (== x) xs) >> pure (Just x)
+  asset <- known (catMaybes (map fst identities))
+  position <- known (catMaybes (map snd identities))
+  expiry <- known [end | Times _ _ (Just end) _ <- times]
+  guard (and [start <= end | Times created submitted _ _ <- times,
+           start <- catMaybes [created,submitted], Just end <- [expiry]])
+  pure ((asset,position),expiry)
 
-retain :: Identity -> TrackedOrder -> TrackedOrder
-retain ident (TrackedOrder buy uid parent view (Facts _ times)) =
-  TrackedOrder buy uid parent view (Facts ident times)
+retain :: (Identity, Maybe UTCTime) -> TrackedOrder -> TrackedOrder
+retain (ident,expiry) (TrackedOrder buy uid parent view (Facts _ (Times a b _ d))) =
+  TrackedOrder buy uid parent view (Facts ident (Times a b expiry d))
 
 timeline :: TrackedOrder -> Times
 timeline (TrackedOrder _ _ _ _ (Facts _ times)) = times
@@ -473,6 +479,8 @@ advances old@(TrackedOrder (DayLimitBuy _ terms _) _ _ _ _) new =
 -- | Check PATCH acknowledgement, predecessor GET and successor GET in
 -- that order. Only reciprocal links and two compatible states settle a pair.
 -- The original can remain partially filled when the successor is rejected.
+-- A full fill that cannot be ordered before rejection returns 'Unresolved'
+-- with both observations, without claiming a causal race.
 confirmReplacement :: Replacement -> ByteString -> ByteString -> ByteString
                    -> Maybe (Settlement, TrackedOrder, TrackedOrder)
 confirmReplacement change ack = settlePair change (Just ack)
@@ -504,19 +512,19 @@ settlePair change@(Replacement original@(TrackedOrder buy _ _ _ _) _) receipt ol
       candidateBounds = effectiveAt new :
         [effectiveAt prior | Just prior <- [proposed], observedStatus (trackedObservation prior)
           `elem` [New, PartiallyFilled, Filled, Canceled, Expired, Rejected, PendingCancel]]
-  -- An unreplaced order can keep trading after rejection. Only an
-  -- effective replacement or a terminal fill race orders the two events.
-  guard (observedStatus (trackedObservation old) `notElem` [Replaced,Filled] ||
-         all (effectiveAt old <=) candidateBounds)
+  -- A rejected successor leaves the original able to trade. Preserve a
+  -- later full fill without asserting that it caused the rejection.
+      ordered = all (effectiveAt old <=) candidateBounds
   ident <- mergeIdentity (original:old:new:catMaybes [proposed])
   let a = trackedObservation old
       b = trackedObservation new
       oldId = trackedId old
       newId = trackedId new
   result <- case (observedStatus a, observedStatus b) of
-    (Replaced, state) | next == Just newId && cumulativeFill a == 0 &&
+    (Replaced, state) | ordered && next == Just newId && cumulativeFill a == 0 &&
       state `elem` [New, PartiallyFilled, Filled, Canceled, Expired] ->
         Just (ReplacementObserved oldId newId)
+    (Filled, Rejected) | next == Nothing && not ordered -> Just Unresolved
     (state, Rejected) | next == Nothing &&
       state `elem` [New, PartiallyFilled, Filled, Canceled, Expired] ->
         Just (ReplacementRejected oldId newId)
