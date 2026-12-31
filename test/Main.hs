@@ -17,6 +17,7 @@ import Alpaca.Trading.Orders
 import Alpaca.Trading.Positions
 import Alpaca.Trading.Read
 import Requests
+import Submission (submissionTests)
 import TradeUpdates (tradeUpdateTests)
 
 assert :: String -> Bool -> IO ()
@@ -293,6 +294,7 @@ rateCases = do
 main :: IO ()
 main = do
   tradeUpdateTests
+  submissionTests
   requests
   accountCases
   clockCases

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Add a pure regular-hours equity limit buy contract and matching response checks.
+
 Add the bounded pure JSON projection for synthetic paper order-update replay.
 
 ## 0.1.0.0 (29 December 2026)

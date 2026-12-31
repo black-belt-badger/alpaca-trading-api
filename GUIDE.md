@@ -471,3 +471,21 @@ The offline verification script checks the released caller's four source
 files against the 0.1.0.0 archive, then builds and runs that caller against
 the candidate installed package. The nine operations are a compatibility
 baseline. They do not measure asset, parameter or order-class coverage.
+
+## Day limit buy contract
+
+Unreleased. In `Alpaca.Trading.OrderLifecycle`, prepare a `SubmitLimit`
+with `prepareDayLimitBuy`. Reserve a fresh, case-sensitive client ID
+(1–64 ASCII letters, digits or hyphens) and verify that the symbol names
+an eligible US equity before use. Symbols accept uppercase ASCII letters
+and at most one interior dot or hyphen, up to 16 characters. Shares and
+price in cents must each be positive and fit a signed 64-bit integer.
+Other intents and invalid inputs return `Left InvalidIntent`.
+
+The opaque result fixes a simple buy, day duration and regular hours.
+`submissionBody` renders exact POST bytes. `submissionLookup` uses that
+same ID for recovery. See [the frozen exchange](test/Submission.hs).
+`submissionEvidence` checks identity, terms, lineage, status and fills
+at the reported instant. `submissionDenied` recognizes only a complete
+403 denial with code 40310000. Ambiguous results never authorize a retry.
+These functions perform no I/O, reservation, risk checks or dispatch.
