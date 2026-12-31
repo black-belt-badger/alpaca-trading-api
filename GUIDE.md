@@ -355,12 +355,49 @@ to a whole-share day limit order.
 | US option | mleg | market, limit | Check strategy level and individual legs |
 | Crypto | simple | market, limit, stop_limit | Check crypto eligibility and pair |
 | Event contract | simple | limit | Paper only in the schema, check eligibility |
-| IPO | specialist indication of interest | Separate offering rules | Paper availability unverified |
+| IPO (`ipo`) | specialist indication of interest | Separate offering rules | Paper availability unverified |
+| Crypto perpetual (`crypto_perp`) | unspecified | No submission mapping established | Derivatives access unverified |
+| Treasury (`treasury`) and corporate (`corporate`) | unspecified | No submission mapping established | Fixed-income access unverified |
+| Global equity (`global_equity`) | unspecified | No submission mapping established | Regional eligibility unverified |
+| US index (`us_index`) | reference data | No submission mapping established | Discovery only in this inventory |
+| Equity chain (`us_equity_chain`) | unspecified | No submission mapping established | Specialist availability unverified |
 
 An empty class denotes simple where supported. The IPO order asset class
 differs from the IPO asset attribute. Asset discovery, including index metadata,
 does not establish tradability. Fractional, notional, extended-hours and
 short-sale behavior all need separate evidence.
+
+### Evidence by class and outstanding gaps
+
+The read vocabulary in `Alpaca.Trading.Wire` includes all eleven asset
+tokens above. The first four asset names correspond to `us_equity`,
+`us_option`, `crypto` and `event_contract`. The assets and orders list
+filters accept those tokens, including the specialist values. The assets
+list restricts exchange filtering to equities and indices. This validates
+request spelling only. The December account check establishes each route
+in the table, with **no per-class account coverage claimed**.
+
+- The original installed consumer exercises a crypto asset, a US equity
+  position and sparse market orders with no asset or order class. Both
+  order lookups and the list therefore remain unverified per class.
+- The API contract tests add synthetic `crypto_perp` asset data, an equity
+  position and order projections including `us_option`, `bracket`, empty
+  class and `mleg` placeholders. These are field tests. They do not prove
+  any submission combination is accepted. Dedicated per-class round trips,
+  including OCO and OTO, remain open for all three order reads.
+- Event contracts require a Yes or No side. The current position and order
+  projections omit `event_outcome`. They cannot distinguish both holdings
+  reliably. Exercise and do-not-exercise instructions are separate option
+  operations. Neither follows from reading positions.
+- Replacement needs its own eligibility matrix. IPO indications alone can
+  be replaced using `notional`, mutually exclusive with `qty`. Fractional
+  equity quantity changes and non-IPO notional replacements are excluded.
+  Verify the successor after a price change and confirm cancellation against
+  a competing fill. The model covers synthetic equity evidence only.
+- Bulk cancellation and bulk position close both need per-item handling
+  of HTTP 207. A single close-all response can contain successful closing
+  orders and individual failures. Preserve each status and error and
+  reconcile outstanding positions separately.
 
 ### Streams and remaining work
 
