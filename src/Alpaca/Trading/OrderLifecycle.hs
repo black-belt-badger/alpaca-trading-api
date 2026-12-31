@@ -268,13 +268,12 @@ submissionEvidence (DayLimitBuy cid terms _) bytes = do
     _ -> False)
   pure (uid, observed)
 
--- | A complete paper buying-power or permission denial. Other errors,
+-- | The exact paper insufficient-buying-power denial. Other errors,
 -- including duplicate IDs, require reconciliation.
 submissionDenied :: Int -> ByteString -> Bool
 submissionDenied 403 bytes = case decodeBounded bytes of
   Right (Object fields) | Just (Number 40310000) <- KM.lookup "code" fields
-    , Just (String message) <- KM.lookup "message" fields ->
-      not (T.null (T.strip message)) && not (any (\k -> KM.member k fields)
-        ["id", "client_order_id", "status", "order"])
+    , Just (String "insufficient buying power") <- KM.lookup "message" fields ->
+      KM.size fields == 2
   _ -> False
 submissionDenied _ _ = False

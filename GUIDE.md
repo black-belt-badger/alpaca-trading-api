@@ -487,5 +487,5 @@ The opaque result fixes a simple buy, day duration and regular hours.
 same ID for recovery. See [the frozen exchange](test/Submission.hs).
 `submissionEvidence` checks identity, terms, lineage, status and fills
 at the reported instant. `submissionDenied` recognizes only a complete
-403 denial with code 40310000. Ambiguous results never authorize a retry.
+403 with only code 40310000 and message `insufficient buying power`. Ambiguous results never authorize a retry.
 These functions perform no I/O, reservation, risk checks or dispatch.

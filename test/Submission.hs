@@ -62,6 +62,10 @@ submissionTests = do
         ("\"status\":\"filled\",\"filled_qty\":\"10\",\"filled_avg_price\":\"" <> price <> "\"")
   check "denial" (submissionDenied 403 denial && not (submissionDenied 422 denial)
     && not (submissionDenied 403 "{}") && not (submissionDenied 403 (B.init denial <> ",\"code\":40310000}")))
+  forM_ ["duplicate client order ID", "client_order_id must be unique", "other", ""] $ \msg ->
+    check "ambiguous denial" (not (submissionDenied 403
+      ("{\"code\":40310000,\"message\":\"" <> msg <> "\"}")))
+  check "mixed envelope" (not (submissionDenied 403 (B.init denial <> ",\"status\":\"new\"}")))
   check "fill average" (submissionEvidence buy (filled "9.999") /= Nothing &&
     all ((== Nothing) . submissionEvidence buy . filled) ["0","-1","10.001"])
   putStrLn "PASS day limit buy, exact bytes, identity, zero dispatch on refusals and matching evidence"
