@@ -50,6 +50,10 @@ changeTests = do
   let noParent = alter ("\"replaces\":\"" <> encodeUtf8 oldId <> "\"") "\"replaces\":null"
   check "sparse ack" (replacementId change (noParent ack) == Just newId &&
     not (isNothing (confirmReplacement change (noParent ack) old new)))
+  let sparseNew = alter "\"filled_avg_price\":null," "" (noParent new)
+  check "missing versus null average" (not (isNothing (confirmReplacement change sparseNew old new)))
+  check "conflicting status at same instant" (isNothing (confirmReplacement change sparseNew old
+    (snapshot True "partially_filled" "1" "04")))
   check "missing GET parent" (isNothing (confirmReplacement change (noParent ack) old (noParent new)))
   check "contradictory ack parent" (isNothing (replacementId change
     (alter (encodeUtf8 oldId) (encodeUtf8 newId) ack)))

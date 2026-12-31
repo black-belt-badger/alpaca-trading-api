@@ -401,7 +401,10 @@ retain ident (TrackedOrder buy uid parent view _) = TrackedOrder buy uid parent 
 advances :: TrackedOrder -> TrackedOrder -> Bool
 advances old@(TrackedOrder (DayLimitBuy _ terms _) _ _ _ _) new =
   trackedId old == trackedId new &&
-  (a == b || (orderTime a < orderTime b && compatible && progress))
+  compatible && case compare (orderTime a) (orderTime b) of
+    EQ -> observedStatus a == observedStatus b && extra == 0
+    LT -> progress
+    GT -> False
   where
     a = trackedObservation old
     b = trackedObservation new
