@@ -1,6 +1,7 @@
 module Changes (changeTests) where
 
 import Alpaca.Trading.OrderLifecycle
+import qualified Alpaca.Trading.Read as Read
 import Control.Monad (unless, forM_)
 import qualified Data.ByteString.Char8 as B
 import Data.Maybe (isNothing)
@@ -69,6 +70,15 @@ changeTests = do
          (snapshot False "replaced" "1" "03",new)] $ \(a,b) ->
     check "inconsistent pair" (isNothing (confirm a b))
   check "wrong acknowledgement" (isNothing (replacementId change (alter (encodeUtf8 newId) (encodeUtf8 oldId) ack)))
+  let someFilled = snapshot False "partially_filled" "3" "03"
+  (declined,some,_) <- require "partial race" (confirm someFilled rejected)
+  check "retained original" (declined == ReplacementRejected oldId newId &&
+    cumulativeFill (trackedObservation some) == 3 && cancelEligible some)
+  check "reserved successor ID" (Read.target (replacementLookup change) ==
+    "/v2/orders:by_client_order_id?client_order_id=fixture-next")
+  (recovered,_,_) <- require "lost PATCH" (recoverReplacement change old new)
+  check "recovered" (recovered == result && isNothing (recoverReplacement change old (noParent new)) &&
+    isNothing (recoverReplacement change old (alter "fixture-next" "fixture-wrong" new)))
   putStrLn "PASS replacement price, reciprocal identities, fill race and incomplete evidence"
   let partial = snapshot False "partially_filled" "3" "02"
       waiting = snapshot False "pending_cancel" "3" "03"

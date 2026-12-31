@@ -515,8 +515,11 @@ Reserve IDs and serialize writes outside the library.
 `replacementId` identifies a candidate even if the PATCH reply omits the predecessor.
 `confirmReplacement` takes that reply and two GET bodies, original first.
 The original must be replaced with zero fills and link to a successor
-that points back and has advanced beyond acceptance. A filled original
-and rejected successor establish a lost race. Missing, stale, mismatched
+that points back and has advanced beyond acceptance. A rejected successor
+leaves the original's observed fills intact, including partial fills.
+If the PATCH reply was lost, use `replacementLookup` for the reserved
+successor ID and `recoverReplacement` with the two REST bodies. No
+receipt is inferred and the PATCH must not be repeated. Missing, stale, mismatched
 or contradictory evidence cannot confirm a pair. When terminal timestamps
 are unavailable, confirmation conservatively requires ordered snapshots.
 A later repeat observation cannot override an earlier conflicting one.

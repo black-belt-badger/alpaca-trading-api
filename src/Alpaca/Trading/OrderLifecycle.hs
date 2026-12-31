@@ -7,7 +7,7 @@ module Alpaca.Trading.OrderLifecycle
   , submissionEvidence, submissionDenied
   , TrackedOrder, trackOrder, trackedId, trackedObservation
   , Replacement, prepareReplacement, replacementBody, replacementOriginal
-  , replacementId, confirmReplacement
+  , replacementId, confirmReplacement, replacementLookup, recoverReplacement
   , cancelEligible, cancellationEvidence, cancellationResult
   , Evidence, decodeEvidence, evidenceOrder, predecessor, successor
   , matchingOrder, observation, refusalEvidence, validFixtureId, validOrderId, orderCost
@@ -472,14 +472,29 @@ advances old@(TrackedOrder (DayLimitBuy _ terms _) _ _ _ _) new =
 
 -- | Check PATCH acknowledgement, predecessor GET and successor GET in
 -- that order. Only reciprocal links and two compatible states settle a pair.
--- The competing fill requires the original to fill and the candidate to fail.
+-- The original can remain partially filled when the successor is rejected.
 confirmReplacement :: Replacement -> ByteString -> ByteString -> ByteString
                    -> Maybe (Settlement, TrackedOrder, TrackedOrder)
-confirmReplacement change@(Replacement original@(TrackedOrder buy _ _ _ _) _) ack oldBytes newBytes = do
-  proposed <- candidate True change ack
+confirmReplacement change ack = settlePair change (Just ack)
+
+-- | Locate a candidate after a lost PATCH reply using the reserved ID.
+replacementLookup :: Replacement -> TradingRead Order
+replacementLookup (Replacement _ buy) = submissionLookup buy
+
+-- | Reconcile without a PATCH receipt, using the original GET and the
+-- successor lookup by client ID. This does not reconstruct the receipt.
+recoverReplacement :: Replacement -> ByteString -> ByteString
+                   -> Maybe (Settlement, TrackedOrder, TrackedOrder)
+recoverReplacement change = settlePair change Nothing
+
+settlePair :: Replacement -> Maybe ByteString -> ByteString -> ByteString
+           -> Maybe (Settlement, TrackedOrder, TrackedOrder)
+settlePair change@(Replacement original@(TrackedOrder buy _ _ _ _) _) receipt oldBytes newBytes = do
+  proposed <- traverse (candidate True change) receipt
   (first,next) <- inspectOrder buy (== Nothing) oldBytes
   old <- refresh original first
-  new <- candidate False change newBytes >>= refresh proposed
+  latest <- candidate False change newBytes
+  new <- maybe (Just latest) (\prior -> refresh prior latest) proposed
   let Times created submitted _ ended = timeline new
       priorTime = orderTime (trackedObservation original)
   guard (all (>= priorTime) (catMaybes [created,submitted,ended]))
@@ -487,10 +502,10 @@ confirmReplacement change@(Replacement original@(TrackedOrder buy _ _ _ _) _) ac
   -- that state. Do not shift the bound forward on a later repeat GET.
   let effectiveAt orderView = fromMaybe (orderTime (trackedObservation orderView)) (terminalTime orderView)
       candidateBounds = effectiveAt new :
-        [effectiveAt proposed | observedStatus (trackedObservation proposed)
+        [effectiveAt prior | Just prior <- [proposed], observedStatus (trackedObservation prior)
           `elem` [New, PartiallyFilled, Filled, Canceled, Expired, Rejected, PendingCancel]]
   guard (all (effectiveAt old <=) candidateBounds)
-  ident <- mergeIdentity [original,proposed,old,new]
+  ident <- mergeIdentity (original:old:new:catMaybes [proposed])
   let a = trackedObservation old
       b = trackedObservation new
       oldId = trackedId old
@@ -499,7 +514,9 @@ confirmReplacement change@(Replacement original@(TrackedOrder buy _ _ _ _) _) ac
     (Replaced, state) | next == Just newId && cumulativeFill a == 0 &&
       state `elem` [New, PartiallyFilled, Filled, Canceled, Expired] ->
         Just (ReplacementObserved oldId newId)
-    (Filled, Rejected) | next == Nothing -> Just (ReplacementRejected oldId newId)
+    (state, Rejected) | next == Nothing &&
+      state `elem` [New, PartiallyFilled, Filled, Canceled, Expired] ->
+        Just (ReplacementRejected oldId newId)
     _ -> Nothing
   pure (result,retain ident old,retain ident new)
 
