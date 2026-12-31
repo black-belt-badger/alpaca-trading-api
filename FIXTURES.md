@@ -12,6 +12,7 @@ external specifications remain outside that grant.
 
 | File | Material and origin |
 |---|---|
+| test/Changes.hs | Invented price change, predecessor and successor links and competing fills |
 | test/Submission.hs | Invented day limit buy, exact JSON, matching reply and refusal cases |
 | test/Main.hs | Invented response objects, malformed variants, dates, numeric boundaries, IDs, header and redaction controls |
 | test/TradeUpdates.hs | Invented stream controls and account updates, bounded wire cases and independent exact decimal expectations |
@@ -58,13 +59,13 @@ c4c7ee5c62c766f631f1aa75d062ef2e07ca38febbcfdd215b908faf47a99aa8  CHANGELOG.md
 2ce9bb81d776fb78f5998dcb9025b6b4c3c293b0b14ff4c2c1de714dca116742  GUIDE.md
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  LICENSE
 9e6000587e5f7df3e1a6fa48bcc0a35b6377766156847c27a816dda161d8b6a3  README.md
-321b41466d22580d609922808121a80d04bdaac1132d795ddef50ac9cd029f7d  alpaca-trading-api.cabal
+dbc39cb8094dc00341516f22e740ade61256e610189009344cffcef31064187c  alpaca-trading-api.cabal
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  examples/offline-consumer/LICENSE
 05b671ca24664f35918536fd45f95eafe1e85dab82f4ff4d420ef8bb573c5e46  examples/offline-consumer/app/Main.hs
 eea73f97aeab1853189fcaf68063bcfd0ffb2bf7fb431cb709adf48e22668ce5  examples/offline-consumer/offline-consumer.cabal
 88e60dcccc2549ba4c871013624b3bc02c6044c13fca8686ca976e1a1799b0eb  examples/offline-consumer/package.yaml
 32030bd728e2f287cd3017dc9424224924ed4c8f56635ae356fd5f84f0e7958a  package.yaml
-1d25433d324da55185a2d0068cfa942e204b34a05d659eb5f8204395d90616b1  scripts/Documentation.hs
+eea740e87ff16bc5c7bd6915fca789955a9b63d9ab9a311a74b57400e9ec08b9  scripts/Documentation.hs
 789e2a3843ac5291b7d5fec7aec9c071dc27d11cbbd96af8bbbc7d7d7c63a920  scripts/InstallPlan.hs
 a530684a21b42679a4f9aec0fa0a27fa891838220cd2380b3c9d4ace4c7339c7  scripts/Inventory.hs
 e7ea7abdad2d70783b213fc72f2d492ad9e5d448cb964b4a34102ddd67cd4a4d  scripts/check-python.sh
@@ -77,7 +78,7 @@ cd69e501f03e58cf17dc72be9957a27e08475bb451103fbc09397ef2c35b67c5  scripts/verify
 8d9b4cc7e9d07faa0be3204f761217623c1be0011da28ea445a830ee582829f9  src/Alpaca/Trading/Clock.hs
 e7a7559e4ce1df56d7a5dbe8e0b3a712f8d7bbe130e8ca423f522f321a6aa0aa  src/Alpaca/Trading/Decimal.hs
 40ed844dc9121c518d49840254b307a305edbebdc7f3a38770d3376a44c69664  src/Alpaca/Trading/Internal.hs
-58490b9d1dbb781268f4557a4f3a5150d4aca5578c60f7383f53adf544f6c547  src/Alpaca/Trading/OrderLifecycle.hs
+3bd7d5a3a57b30d2784875190a7872d744afd6055d92cad450b41c6a2178fdff  src/Alpaca/Trading/OrderLifecycle.hs
 a1494d0de7bcb29d857c19d59a38ac5debfe4b7b804547e176f3937746bb11a7  src/Alpaca/Trading/Orders.hs
 2d5ac915bc225d8aacda3dbb3e77cd5bae3e972cfeba6f24dc88e8e31f74885f  src/Alpaca/Trading/Positions.hs
 a6e36885263e68663855fbabea9357afd8b6f30a4e709b2d92e3ff6079339c45  src/Alpaca/Trading/Read.hs
@@ -94,7 +95,8 @@ ad5446c89cb5058af282972e25d31a54a1d86bcbeba3243bdcf5549f317145ce  test-lifecycle
 9a49c1175c3abc147e1e4074c5c249d2bbc196b65a0556a8a4a16cecd8b5bf1d  test-lifecycle/Lifecycle.hs
 1b408c0d80ee65c25da5ae67d1cb14b3d5c2f5f476341d5d49e6c1dce2677484  test-lifecycle/Main.hs
 7aa4ef9c6a1384ab794b96b0fea1982aca448f0495c7b8eaaea4bc6e1eafea16  test-lifecycle/Peer.hs
-fb8f94de099dfb6be59ff473473e632fffb84755bc042733ca672b27850bba0d  test/Main.hs
+460d3df507624de730b5ae591c031fc8417c0cd954fa34ab036b1f467f4d3220  test/Changes.hs
+052713ad57fd9116752a8d1643575b5c799ed0271aa2c24e2dde486dae019a0e  test/Main.hs
 5772ded4183e72690401ba48e1b1f8b143ba92245101c4b97f9ac51044ac8904  test/Requests.hs
 4101f4fcf383348f51cf9c9d664c8941211c8038abc419f56a432f70b4058c6d  test/Submission.hs
 cd0b210e94b36fbcf3be1824f648e3d934b7da514b2dafda428d74080fa6e602  test/TradeUpdates.hs

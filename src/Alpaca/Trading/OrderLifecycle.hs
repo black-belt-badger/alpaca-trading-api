@@ -5,6 +5,9 @@ module Alpaca.Trading.OrderLifecycle
   , Settlement(..), Status(..), Observation(..)
   , DayLimitBuy, prepareDayLimitBuy, submissionBody, submissionLookup, submissionClientId
   , submissionEvidence, submissionDenied
+  , TrackedOrder, trackOrder, trackedId, trackedObservation
+  , Replacement, prepareReplacement, replacementBody, replacementOriginal
+  , replacementId, confirmReplacement
   , Evidence, decodeEvidence, evidenceOrder, predecessor, successor
   , matchingOrder, observation, refusalEvidence, validFixtureId, validOrderId, orderCost
   ) where
@@ -229,13 +232,16 @@ prepareDayLimitBuy _ = Left InvalidIntent
 submissionBody :: DayLimitBuy -> ByteString
 submissionBody (DayLimitBuy cid terms _) = encodeUtf8 $ T.concat
   [ "{\"symbol\":\"", symbol terms, "\",\"qty\":\"", number (shares terms)
-  , "\",\"limit_price\":\"", number dollars, ".", T.justifyRight 2 '0' (number fraction)
+  , "\",\"limit_price\":\"", priceText terms
   , "\",\"side\":\"buy\",\"type\":\"limit\",\"time_in_force\":\"day\""
   , ",\"order_class\":\"simple\",\"extended_hours\":false,\"client_order_id\":\"", cid, "\"}"
   ]
   where
     number = T.pack . show
-    (dollars, fraction) = cents terms `divMod` 100
+
+priceText :: Terms -> Text
+priceText terms = T.pack (show dollars) <> "." <> T.justifyRight 2 '0' (T.pack (show fraction))
+  where (dollars, fraction) = cents terms `divMod` 100
 
 -- | Typed GET by the same client order ID, for ambiguous submission outcomes.
 submissionLookup :: DayLimitBuy -> TradingRead Order
@@ -249,9 +255,15 @@ submissionClientId (DayLimitBuy cid _ _) = cid
 -- Reject other orders, replacement lineage and inconsistent observations.
 -- A matching observation describes state at the returned time only.
 submissionEvidence :: DayLimitBuy -> ByteString -> Maybe (Text, Observation)
-submissionEvidence (DayLimitBuy cid terms _) bytes = do
+submissionEvidence buy bytes = do
+  (tracked, next) <- inspectOrder buy Nothing bytes
+  guard (next == Nothing && observedStatus (trackedObservation tracked) /= Replaced)
+  pure (trackedId tracked, trackedObservation tracked)
+
+inspectOrder :: DayLimitBuy -> Maybe Text -> ByteString -> Maybe (TrackedOrder, Maybe Text)
+inspectOrder buy@(DayLimitBuy cid terms _) expectedParent bytes = do
   (evidence, fields) <- decodeFields bytes
-  guard (predecessor evidence == Nothing && successor evidence == Nothing)
+  guard (predecessor evidence == expectedParent)
   let raw = evidenceOrder evidence
       simple = case orderClass raw of
         Just (Known "") -> raw {orderClass = Just (Known "simple")}
@@ -283,7 +295,7 @@ submissionEvidence (DayLimitBuy cid terms _) bytes = do
   guard (KM.lookup "order_type" fields `elem` [Nothing,Just Null,Just (String "limit")])
   guard (all (\key -> KM.lookup key fields `elem` [Nothing,Just Null])
     ["trail_price","trail_percent","hwm","event_outcome","ratio_qty","broker_reason"])
-  guard (observedStatus observed `notElem` [Replaced, PendingReplace])
+  guard (observedStatus observed /= PendingReplace)
   guard (observedStatus observed /= PendingCancel || cumulativeFill observed < shares terms)
   Present capPrice <- pure (limitPrice simple)
   case filledAvgPrice simple of
@@ -295,7 +307,10 @@ submissionEvidence (DayLimitBuy cid terms _) bytes = do
     (0, _) -> False
     (_, Just (Just avg)) -> avg /= "0"
     _ -> False)
-  pure (uid, observed)
+  let asset = case orderAssetId simple of
+        Just (Reported ident) -> Just (T.toLower ident)
+        _ -> Nothing
+  pure (TrackedOrder buy uid expectedParent observed asset, successor evidence)
 
 -- | The exact paper insufficient-buying-power denial. Other errors,
 -- including duplicate IDs, require reconciliation.
@@ -306,3 +321,101 @@ submissionDenied 403 bytes = case decodeBounded bytes of
       KM.size fields == 2
   _ -> False
 submissionDenied _ _ = False
+
+-- | An observed original or a successor confirmed by both REST reads.
+-- Retain this value to bind later evidence to the same terms and lineage.
+data TrackedOrder = TrackedOrder DayLimitBuy Text (Maybe Text) Observation (Maybe Text)
+
+-- | Bind an original snapshot to the expected order UUID and client ID.
+trackOrder :: DayLimitBuy -> Text -> ByteString -> Maybe TrackedOrder
+trackOrder buy expected bytes = do
+  (tracked,next) <- inspectOrder buy Nothing bytes
+  guard (validUUID expected && trackedId tracked == T.toLower expected &&
+         next == Nothing && observedStatus (trackedObservation tracked) /= Replaced)
+  pure tracked
+
+-- | Canonical order UUID.
+trackedId :: TrackedOrder -> Text
+trackedId (TrackedOrder _ uid _ _ _) = uid
+
+-- | Last verified snapshot, including the cumulative filled quantity.
+trackedObservation :: TrackedOrder -> Observation
+trackedObservation (TrackedOrder _ _ _ view _) = view
+
+-- | A price-only change with a distinct client ID.
+data Replacement = Replacement TrackedOrder DayLimitBuy
+
+-- | Only one unfilled original in the new state is eligible.
+prepareReplacement :: TrackedOrder -> Text -> Integer -> Either Refusal Replacement
+prepareReplacement original@(TrackedOrder (DayLimitBuy cid terms _) _ parent view _) fresh price
+  | parent /= Nothing || observedStatus view /= New = Left TargetIneligible
+  | fresh == cid = Left IdentityConflict
+  | price == cents terms = Left InvalidIntent
+  | otherwise = Replacement original <$> prepareDayLimitBuy (SubmitLimit fresh terms{cents = price})
+
+-- | Exact PATCH entity. Quantity and duration are unchanged.
+replacementBody :: Replacement -> ByteString
+replacementBody (Replacement _ (DayLimitBuy fresh terms _)) = encodeUtf8 $
+  "{\"limit_price\":\"" <> priceText terms <> "\",\"client_order_id\":\"" <> fresh <> "\"}"
+
+-- | Order whose price is being changed.
+replacementOriginal :: Replacement -> TrackedOrder
+replacementOriginal (Replacement original _) = original
+
+-- | A matching PATCH response names a candidate only.
+replacementId :: Replacement -> ByteString -> Maybe Text
+replacementId change bytes = trackedId <$> candidate change bytes
+
+candidate :: Replacement -> ByteString -> Maybe TrackedOrder
+candidate (Replacement original buy) bytes = do
+  (new,next) <- inspectOrder buy (Just (trackedId original)) bytes
+  guard (next == Nothing && trackedId new /= trackedId original && sameAsset original new &&
+         orderTime (trackedObservation new) >= orderTime (trackedObservation original) &&
+         observedStatus (trackedObservation new) /= Replaced)
+  pure new
+
+sameAsset :: TrackedOrder -> TrackedOrder -> Bool
+sameAsset (TrackedOrder _ _ _ _ a) (TrackedOrder _ _ _ _ b) =
+  a == Nothing || b == Nothing || a == b
+
+-- Require consistent cumulative evidence. Equal timestamps cannot order
+-- conflicting events. Never promote a terminal observation to another state.
+advances :: TrackedOrder -> TrackedOrder -> Bool
+advances old new =
+  trackedId old == trackedId new && sameAsset old new &&
+  (a == b || (orderTime a < orderTime b && compatible && progress))
+  where
+    a = trackedObservation old
+    b = trackedObservation new
+    compatible = cumulativeFill b > cumulativeFill a ||
+      (cumulativeFill b == cumulativeFill a && average a == average b)
+    average = (>>= id) . fillAverage
+    progress = case observedStatus a of
+      Accepted -> True
+      PendingNew -> observedStatus b /= Accepted
+      New -> observedStatus b `notElem` [Accepted, PendingNew]
+      PartiallyFilled -> observedStatus b `elem` [PartiallyFilled, PendingCancel, Filled, Canceled, Expired]
+      PendingCancel -> observedStatus b `elem` [PendingCancel, Filled, Canceled, Expired]
+      terminal -> observedStatus b == terminal && cumulativeFill b == cumulativeFill a
+
+-- | Check PATCH acknowledgement, predecessor GET and successor GET in
+-- that order. Only reciprocal links and two compatible states settle a pair.
+-- The competing fill requires the original to fill and the candidate to fail.
+confirmReplacement :: Replacement -> ByteString -> ByteString -> ByteString
+                   -> Maybe (Settlement, TrackedOrder, TrackedOrder)
+confirmReplacement change@(Replacement original@(TrackedOrder buy _ _ _ _) _) ack oldBytes newBytes = do
+  proposed <- candidate change ack
+  (old,next) <- inspectOrder buy Nothing oldBytes
+  new <- candidate change newBytes
+  guard (advances original old && advances proposed new && sameAsset old new && sameAsset old proposed)
+  let a = trackedObservation old
+      b = trackedObservation new
+      oldId = trackedId old
+      newId = trackedId new
+  result <- case (observedStatus a, observedStatus b) of
+    (Replaced, state) | next == Just newId && cumulativeFill a == 0 &&
+      state `elem` [New, PartiallyFilled, Filled, Canceled, Expired] ->
+        Just (ReplacementObserved oldId newId)
+    (Filled, Rejected) | next == Nothing -> Just (ReplacementRejected oldId newId)
+    _ -> Nothing
+  pure (result,old,new)
