@@ -27,6 +27,7 @@ import Data.Aeson.Types (parseMaybe)
 import Data.ByteString (ByteString)
 import Data.Char (isAscii, isAlphaNum, isAsciiUpper)
 import Data.Int (Int64)
+import Data.Ratio ((%))
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time (UTCTime)
@@ -257,14 +258,14 @@ submissionClientId (DayLimitBuy cid _ _) = cid
 -- A matching observation describes state at the returned time only.
 submissionEvidence :: DayLimitBuy -> ByteString -> Maybe (Text, Observation)
 submissionEvidence buy bytes = do
-  (tracked, next) <- inspectOrder buy Nothing bytes
+  (tracked, next) <- inspectOrder buy (== Nothing) bytes
   guard (next == Nothing && observedStatus (trackedObservation tracked) /= Replaced)
   pure (trackedId tracked, trackedObservation tracked)
 
-inspectOrder :: DayLimitBuy -> Maybe Text -> ByteString -> Maybe (TrackedOrder, Maybe Text)
+inspectOrder :: DayLimitBuy -> (Maybe Text -> Bool) -> ByteString -> Maybe (TrackedOrder, Maybe Text)
 inspectOrder buy@(DayLimitBuy cid terms _) expectedParent bytes = do
   (evidence, fields) <- decodeFields bytes
-  guard (predecessor evidence == expectedParent)
+  guard (expectedParent (predecessor evidence))
   let raw = evidenceOrder evidence
       simple = case orderClass raw of
         Just (Known "") -> raw {orderClass = Just (Known "simple")}
@@ -314,7 +315,7 @@ inspectOrder buy@(DayLimitBuy cid terms _) expectedParent bytes = do
       position = case KM.lookup "position_intent" fields of
         Just (String value) -> Just value
         _ -> Nothing
-  pure (TrackedOrder buy uid expectedParent observed (asset,position), successor evidence)
+  pure (TrackedOrder buy uid (predecessor evidence) observed (asset,position), successor evidence)
 
 -- | The exact paper insufficient-buying-power denial. Other errors,
 -- including duplicate IDs, require reconciliation.
@@ -335,7 +336,7 @@ type Identity = (Maybe Text, Maybe Text)
 -- | Bind an original snapshot to the expected order UUID and client ID.
 trackOrder :: DayLimitBuy -> Text -> ByteString -> Maybe TrackedOrder
 trackOrder buy expected bytes = do
-  (tracked,next) <- inspectOrder buy Nothing bytes
+  (tracked,next) <- inspectOrder buy (== Nothing) bytes
   guard (validUUID expected && trackedId tracked == T.toLower expected &&
          next == Nothing && observedStatus (trackedObservation tracked) /= Replaced)
   pure tracked
@@ -370,11 +371,13 @@ replacementOriginal (Replacement original _) = original
 
 -- | A matching PATCH response names a candidate only.
 replacementId :: Replacement -> ByteString -> Maybe Text
-replacementId change bytes = trackedId <$> candidate change bytes
+replacementId change bytes = trackedId <$> candidate True change bytes
 
-candidate :: Replacement -> ByteString -> Maybe TrackedOrder
-candidate (Replacement original buy) bytes = do
-  (new,next) <- inspectOrder buy (Just (trackedId original)) bytes
+candidate :: Bool -> Replacement -> ByteString -> Maybe TrackedOrder
+candidate isAck (Replacement original buy) bytes = do
+  -- The initial PATCH may omit the link. The successor GET must provide it.
+  let linked parent = parent == Just (trackedId original) || (isAck && parent == Nothing)
+  (new,next) <- inspectOrder buy linked bytes
   guard (next == Nothing && trackedId new /= trackedId original &&
          orderTime (trackedObservation new) >= orderTime (trackedObservation original) &&
          observedStatus (trackedObservation new) /= Replaced)
@@ -396,14 +399,24 @@ retain ident (TrackedOrder buy uid parent view _) = TrackedOrder buy uid parent 
 -- Require consistent cumulative evidence. Equal timestamps cannot order
 -- conflicting events. Never promote a terminal observation to another state.
 advances :: TrackedOrder -> TrackedOrder -> Bool
-advances old new =
+advances old@(TrackedOrder (DayLimitBuy _ terms _) _ _ _ _) new =
   trackedId old == trackedId new &&
   (a == b || (orderTime a < orderTime b && compatible && progress))
   where
     a = trackedObservation old
     b = trackedObservation new
-    compatible = cumulativeFill b > cumulativeFill a ||
-      (cumulativeFill b == cumulativeFill a && average a == average b)
+    extra = cumulativeFill b - cumulativeFill a
+    costDelta = executed b - executed a
+    compatible
+      | extra > 0 = costDelta > 0 && costDelta <= (extra * cents terms) % 100
+      | otherwise = extra == 0 && average a == average b
+    -- Exact decimal averages from the validated order projection.
+    executed view = fromInteger (cumulativeFill view) * maybe 0 rationalPrice (average view)
+    rationalPrice value =
+      let (whole,point) = T.breakOn "." value
+          fraction = T.drop 1 point
+          digits = T.foldl' (\n c -> n * 10 + toInteger (fromEnum c - fromEnum '0')) 0
+      in digits (whole <> fraction) % (10 ^ T.length fraction)
     average = (>>= id) . fillAverage
     progress = case observedStatus a of
       Accepted -> True
@@ -419,9 +432,9 @@ advances old new =
 confirmReplacement :: Replacement -> ByteString -> ByteString -> ByteString
                    -> Maybe (Settlement, TrackedOrder, TrackedOrder)
 confirmReplacement change@(Replacement original@(TrackedOrder buy _ _ _ _) _) ack oldBytes newBytes = do
-  proposed <- candidate change ack
-  (old,next) <- inspectOrder buy Nothing oldBytes
-  new <- candidate change newBytes
+  proposed <- candidate True change ack
+  (old,next) <- inspectOrder buy (== Nothing) oldBytes
+  new <- candidate False change newBytes
   guard (advances original old && advances proposed new)
   ident <- mergeIdentity [original,proposed,old,new]
   let a = trackedObservation old
@@ -446,7 +459,7 @@ cancelEligible target = observedStatus (trackedObservation target) `elem` [New, 
 cancellationEvidence :: TrackedOrder -> ByteString -> Maybe TrackedOrder
 cancellationEvidence prior@(TrackedOrder buy _ parent view _) bytes = do
   guard (cancelEligible prior || observedStatus view == PendingCancel)
-  (current@(TrackedOrder _ _ _ observed _),next) <- inspectOrder buy parent bytes
+  (current@(TrackedOrder _ _ _ observed _),next) <- inspectOrder buy (== parent) bytes
   guard (next == Nothing && advances prior current)
   guard (observedStatus observed `elem` [New, PartiallyFilled, PendingCancel, Canceled, Filled, Expired])
   ident <- mergeIdentity [prior,current]

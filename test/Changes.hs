@@ -47,6 +47,12 @@ changeTests = do
   check "patch" (replacementBody change == "{\"limit_price\":\"11.25\",\"client_order_id\":\"fixture-next\"}" &&
     trackedId (replacementOriginal change) == oldId && replacementId change ack == Just newId)
   let confirm = confirmReplacement change ack
+  let noParent = alter ("\"replaces\":\"" <> encodeUtf8 oldId <> "\"") "\"replaces\":null"
+  check "sparse ack" (replacementId change (noParent ack) == Just newId &&
+    not (isNothing (confirmReplacement change (noParent ack) old new)))
+  check "missing GET parent" (isNothing (confirmReplacement change (noParent ack) old (noParent new)))
+  check "contradictory ack parent" (isNothing (replacementId change
+    (alter (encodeUtf8 oldId) (encodeUtf8 newId) ack)))
   (result,_,child) <- require "pair" (confirm old new)
   check "effective" (result == ReplacementObserved oldId newId && trackedId child == newId)
   (race,prior,_) <- require "race" (confirm lost rejected)
@@ -67,6 +73,10 @@ changeTests = do
   pending <- require "pending" (cancellationEvidence open waiting)
   final <- require "canceled" (cancellationEvidence pending canceled)
   filled <- require "filled" (cancellationEvidence pending (snapshot False "filled" "10" "04"))
+  let fourth avg = cancellationEvidence pending
+        (alter "9.75" avg (snapshot False "canceled" "4" "04"))
+  check "bounded incremental fill" (not (isNothing (fourth "9.8125")) &&
+    all (isNothing . fourth) ["1.00","7.3125","9.812500001","10.00"])
   check "eligibility" (cancelEligible open && cancelEligible child &&
     all (not . cancelEligible) [pending,final,filled,prior])
   check "quantities" (cancellationResult pending == Unresolved &&

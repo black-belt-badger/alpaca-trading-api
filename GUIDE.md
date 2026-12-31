@@ -512,7 +512,7 @@ This subset changes only the price of an unfilled order in the new state.
 It refuses reused IDs, unchanged prices, invalid amounts and other states.
 Reserve IDs and serialize writes outside the library.
 
-`replacementId` identifies a candidate from the PATCH reply.
+`replacementId` identifies a candidate even if the PATCH reply omits the predecessor.
 `confirmReplacement` takes that reply and two GET bodies, original first.
 The original must be replaced with zero fills and link to a successor
 that points back and has advanced beyond acceptance. A filled original
@@ -523,4 +523,4 @@ Use `cancelEligible` for a new or partially filled original or confirmed
 successor. Feed each later GET through `cancellationEvidence` using the
 last accepted snapshot. `cancellationResult` preserves the cumulative fill
 on cancellation, expiration or a competing fill. Pending remains unresolved.
-A receipt alone never establishes the outcome. These functions do no I/O.
+Cumulative averages must imply a positive incremental execution cost within the limit. Inconclusive rounded values may leave the result unresolved. A receipt alone never establishes the outcome. These functions do no I/O.
