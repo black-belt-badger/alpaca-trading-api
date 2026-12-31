@@ -52,6 +52,14 @@ verify_package() {
     bash scripts/check-source.sh
 }
 
+# Original Hackage alpaca-trading-api-0.1.0.0.tar.gz, SHA-256
+# f6054a1aacb9462ffc9592e3572ef75ae5f41638ddaa69f787c36f5126f8de8e
+sha256sum -c <<'RELEASED_CALLER'
+f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  examples/offline-consumer/LICENSE
+05b671ca24664f35918536fd45f95eafe1e85dab82f4ff4d420ef8bb573c5e46  examples/offline-consumer/app/Main.hs
+eea73f97aeab1853189fcaf68063bcfd0ffb2bf7fb431cb709adf48e22668ce5  examples/offline-consumer/offline-consumer.cabal
+88e60dcccc2549ba4c871013624b3bc02c6044c13fca8686ca976e1a1799b0eb  examples/offline-consumer/package.yaml
+RELEASED_CALLER
 verify_package
 cp dist-newstyle/cache/plan.json "$out/source-plan.json"
 cabal sdist --output-directory="$out"
