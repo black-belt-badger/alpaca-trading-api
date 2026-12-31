@@ -266,7 +266,10 @@ submissionEvidence (DayLimitBuy cid terms _) bytes = do
       updated = Just (orderTime observed)
       submitted = submittedAt simple
   created <- at "created_at"
-  guard (before created submitted && before submitted updated && before created updated)
+  -- Alpaca can stamp submission before creating its order record.
+  expires <- at "expires_at"
+  guard (before submitted updated && before created updated &&
+         before submitted expires && before created expires)
   let consistent (key, expected) = do
         stamp <- at key
         guard (stamp == Nothing || (observedStatus observed == expected &&
@@ -274,9 +277,12 @@ submissionEvidence (DayLimitBuy cid terms _) bytes = do
   mapM_ consistent [("filled_at",Filled),("canceled_at",Canceled),("expired_at",Expired),
                     ("failed_at",Rejected),("replaced_at",Replaced)]
   guard (filledAt simple /= ExplicitNull || observedStatus observed /= Filled)
+  guard (KM.lookup "position_intent" fields `elem`
+    [Nothing,Just Null,Just (String "buy_to_open"),Just (String "buy_to_close")])
+  guard (KM.lookup "origin" fields `elem` [Nothing,Just Null,Just (String "client")])
   guard (KM.lookup "order_type" fields `elem` [Nothing,Just Null,Just (String "limit")])
   guard (all (\key -> KM.lookup key fields `elem` [Nothing,Just Null])
-    ["trail_price","trail_percent","hwm"])
+    ["trail_price","trail_percent","hwm","event_outcome","ratio_qty","broker_reason"])
   guard (observedStatus observed `notElem` [Replaced, PendingReplace])
   guard (observedStatus observed /= PendingCancel || cumulativeFill observed < shares terms)
   Present capPrice <- pure (limitPrice simple)

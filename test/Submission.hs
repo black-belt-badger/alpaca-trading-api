@@ -80,4 +80,12 @@ submissionTests = do
          stamp (stamp complete "filled_at" prior) "submitted_at" "\"2026-01-02T03:04:01Z\"",
          stamp reply "order_type" "\"market\"",stamp reply "trail_price" "\"5\""]
     $ \bytes -> check "inconsistent order" (submissionEvidence buy bytes == Nothing)
+  forM_ [("position_intent","sell_to_open"),("position_intent","sell_to_close"),
+         ("event_outcome","yes"),("ratio_qty","1"),("origin","broker"),
+         ("broker_reason","liquidation"),("expires_at","invalid")] $ \(key,value) ->
+    check "conflicting product" (submissionEvidence buy (stamp reply key ("\"" <> value <> "\"")) == Nothing)
+  let created = stamp (stamp reply "submitted_at" prior) "created_at" "\"2026-01-02T03:04:01Z\""
+  forM_ ["buy_to_open","buy_to_close"] $ \value ->
+    check "compatible buy intent" (submissionEvidence buy
+      (stamp (stamp created "origin" "\"client\"") "position_intent" ("\"" <> value <> "\"")) /= Nothing)
   putStrLn "PASS day limit buy, exact bytes, identity, zero dispatch on refusals and matching evidence"
