@@ -274,7 +274,7 @@ successful call are separate questions.
   lifecycle evidence types with test-only commands (model), and a gap (none).
 - **Replay** identifies the unchanged installed caller (nine), scripted
   lifecycle cases (fixture), or no corresponding test (none).
-- **Account** records the [29 December Demo check](https://hackage.haskell.org/package/alpaca-trading-demo-0.1.0.0/docs/alpaca-trading-demo/Walkthrough.html)
+- **Account** records the [29 December Demo check](https://github.com/black-belt-badger/alpaca-trading-demo/blob/a72e8536e031e565490cc270b67857dc70ce35ca/GUIDE.md#L280-L285)
   per operation. This covers one account and selected inputs. A dash means
   there is no verification claim. **Hackage** is the released API version.
 
@@ -298,8 +298,8 @@ successful call are separate questions.
 | [DELETE `/v2/positions`](https://docs.alpaca.markets/us/reference/deleteallopenpositions-1.md) | listed | trade | none | none | — | — |
 | [GET `/v2/positions/{symbol_or_asset_id}`](https://docs.alpaca.markets/us/reference/getopenposition-1.md) | yes | positions read | read | nine | pass | 0.1.0.0 |
 | [DELETE `/v2/positions/{symbol_or_asset_id}`](https://docs.alpaca.markets/us/reference/deleteopenposition-1.md) | listed | trade | none | none | — | — |
-| [POST `/v2/positions/{symbol_or_contract_id}/exercise`](https://docs.alpaca.markets/us/reference/optionexercise.md) | listed | options approval and holding | none | none | — | — |
-| [POST `/v2/positions/{symbol_or_contract_id}/do-not-exercise`](https://docs.alpaca.markets/us/reference/optiondonotexercise.md) | listed | options approval and holding | none | none | — | — |
+| [POST `/v2/positions/{symbol_or_contract_id}/exercise`](https://docs.alpaca.markets/us/reference/optionexercise.md) | listed | options approval and long holding | none | none | — | — |
+| [POST `/v2/positions/{symbol_or_contract_id}/do-not-exercise`](https://docs.alpaca.markets/us/reference/optiondonotexercise.md) | listed | options approval and long holding | none | none | — | — |
 | [GET `/v2/account/portfolio/history`](https://docs.alpaca.markets/us/reference/getaccountportfoliohistory-1.md) | listed | portfolio read | none | none | — | — |
 | [GET `/v2/watchlists`](https://docs.alpaca.markets/us/reference/getwatchlists-1.md) | listed | watchlist read | none | none | — | — |
 | [POST `/v2/watchlists`](https://docs.alpaca.markets/us/reference/postwatchlist-1.md) | listed | watchlist write | none | none | — | — |
@@ -355,7 +355,7 @@ to a whole-share day limit order.
 | US option | mleg | market, limit | Check strategy level and individual legs |
 | Crypto | simple | market, limit, stop_limit | Check crypto eligibility and pair |
 | Event contract | simple | limit | Paper only in the schema, check eligibility |
-| IPO (`ipo`) | specialist indication of interest | Separate offering rules | Paper availability unverified |
+| IPO (`ipo`) | empty (simple in the example) | market buy, notional, GTC indication of interest | Paper availability unverified |
 | Crypto perpetual (`crypto_perp`) | unspecified | No submission mapping established | Derivatives access unverified |
 | Treasury (`treasury`) and corporate (`corporate`) | unspecified | No submission mapping established | Fixed-income access unverified |
 | Global equity (`global_equity`) | unspecified | No submission mapping established | Regional eligibility unverified |
@@ -374,8 +374,35 @@ tokens above. The first four asset names correspond to `us_equity`,
 `us_option`, `crypto` and `event_contract`. The assets and orders list
 filters accept those tokens, including the specialist values. The assets
 list restricts exchange filtering to equities and indices. This validates
-request spelling only. The December account check establishes each route
-in the table, with **no per-class account coverage claimed**.
+request spelling only. The December account check covers **only the nine GET rows
+marked pass**. No class-specific account evidence was recorded.
+
+The following table separates released read support from synthetic writes.
+Every asset token has a list-orders query test in `test/Requests.hs`.
+The replay column lists additional examples in the consumer or
+`test/Main.hs`. A dash indicates no additional example claimed. A token
+test alone does not establish a complete response or an eligible order.
+
+| Asset or order class | Implemented read | Additional offline replay | Paper account by class | Hackage read | Write evidence |
+|---|---|---|---|---|---|
+| us_equity | filter and projection | position | — | 0.1.0.0 | simple day limit model only |
+| us_option | filter and projection | order field | — | 0.1.0.0 | none |
+| crypto | filter and projection | asset | — | 0.1.0.0 | none |
+| crypto_perp | filter and projection | asset | — | 0.1.0.0 | none |
+| event_contract | filter and partial projection | — | — | 0.1.0.0 | none |
+| treasury | filter and token | — | — | 0.1.0.0 | none |
+| corporate | filter and token | — | — | 0.1.0.0 | none |
+| global_equity | filter and token | — | — | 0.1.0.0 | none |
+| us_index | filter and token | index exchange query | — | 0.1.0.0 | none |
+| us_equity_chain | filter and token | — | — | 0.1.0.0 | none |
+| ipo | filter and token | — | — | 0.1.0.0 | none |
+| simple or empty | order class token | empty class | — | 0.1.0.0 | equity model only |
+| bracket | order class token | nested fields | — | 0.1.0.0 | none |
+| oco | order class token | — | — | 0.1.0.0 | none |
+| oto | order class token | — | — | 0.1.0.0 | none |
+| mleg | class and one leg level | placeholder parent and legs | — | 0.1.0.0 | none |
+
+No write is published. The model runs only against synthetic fixtures.
 
 - The original installed consumer exercises a crypto asset, a US equity
   position and sparse market orders with no asset or order class. Both
@@ -389,7 +416,8 @@ in the table, with **no per-class account coverage claimed**.
   to `side` (`buy` or `sell`). The current position and order projections
   omit `event_outcome`. They cannot distinguish both holdings
   reliably. Exercise and do-not-exercise instructions are separate option
-  operations. Neither follows from reading positions.
+  operations. Both reject short positions. Exercise requests between market
+  close and midnight are also rejected. Neither follows from reading positions.
 - Replacement needs its own eligibility matrix. IPO indications alone can
   be replaced using `notional`, mutually exclusive with `qty`. Fractional
   equity quantity changes and non-IPO notional replacements are excluded.
