@@ -108,6 +108,13 @@ changeTests = do
   check "stale cancellation" (isNothing (cancellationEvidence pending (at "canceled_at" "02" canceled)))
   check "ordered cancellation" (not (isNothing (cancellationEvidence pending (at "canceled_at" "04" canceled))))
   check "reversed race" (isNothing (confirm (at "filled_at" "03" lost) (at "failed_at" "02" rejected)))
+  let lateFill = snapshot False "filled" "10" "05"
+      lateReplace = snapshot False "replaced" "0" "05"
+  check "sparse reversed race" (isNothing (confirm (at "filled_at" "05" lateFill) rejected) &&
+    isNothing (confirm lateFill rejected))
+  check "late replacement" (isNothing (confirm (at "replaced_at" "05" lateReplace) new))
+  check "early rejected receipt" (isNothing (confirmReplacement change
+    (snapshot True "rejected" "0" "02") lost rejected))
   check "ordered race" (not (isNothing (confirm (at "filled_at" "03" lost) (at "failed_at" "04" rejected))))
   forM_ ["created_at","submitted_at","expires_at"] $ \key ->
     check "changed order times" (isNothing (confirmReplacement change (at key "02" ack) old (at key "03" new)))

@@ -517,7 +517,9 @@ Reserve IDs and serialize writes outside the library.
 The original must be replaced with zero fills and link to a successor
 that points back and has advanced beyond acceptance. A filled original
 and rejected successor establish a lost race. Missing, stale, mismatched
-or contradictory evidence cannot confirm a pair.
+or contradictory evidence cannot confirm a pair. When terminal timestamps
+are unavailable, confirmation conservatively requires ordered snapshots.
+A later repeat observation cannot override an earlier conflicting one.
 
 Use `cancelEligible` for a new or partially filled original or confirmed
 successor. Feed each later GET through `cancellationEvidence` using the

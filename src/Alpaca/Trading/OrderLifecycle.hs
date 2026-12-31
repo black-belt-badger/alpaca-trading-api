@@ -28,7 +28,7 @@ import Data.ByteString (ByteString)
 import Data.Char (isAscii, isAlphaNum, isAsciiUpper)
 import Data.Int (Int64)
 import Data.Ratio ((%))
-import Data.Maybe (catMaybes, listToMaybe)
+import Data.Maybe (catMaybes, fromMaybe, listToMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time (UTCTime)
@@ -483,7 +483,13 @@ confirmReplacement change@(Replacement original@(TrackedOrder buy _ _ _ _) _) ac
   let Times created submitted _ ended = timeline new
       priorTime = orderTime (trackedObservation original)
   guard (all (>= priorTime) (catMaybes [created,submitted,ended]))
-  guard (and [a <= b | Just a <- [terminalTime old], Just b <- [terminalTime new]])
+  -- If an event time is missing, use the snapshot that first established
+  -- that state. Do not shift the bound forward on a later repeat GET.
+  let effectiveAt orderView = fromMaybe (orderTime (trackedObservation orderView)) (terminalTime orderView)
+      candidateBounds = effectiveAt new :
+        [effectiveAt proposed | observedStatus (trackedObservation proposed)
+          `elem` [New, PartiallyFilled, Filled, Canceled, Expired, Rejected, PendingCancel]]
+  guard (all (effectiveAt old <=) candidateBounds)
   ident <- mergeIdentity [original,proposed,old,new]
   let a = trackedObservation old
       b = trackedObservation new
