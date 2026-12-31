@@ -78,4 +78,16 @@ changeTests = do
   closed <- require "cancel successor" (cancellationEvidence child (snapshot True "canceled" "2" "05"))
   check "successor quantity" (cancellationResult closed == CancelObserved 2)
   check "missing lineage" (isNothing (cancellationEvidence child (alter "replaces" "missing" (snapshot True "canceled" "2" "05"))))
+  let field key value bytes = B.init bytes <> ",\"" <> key <> "\":\"" <> value <> "\"}"
+      assetA = field "asset_id" "10000000-0000-4000-8000-000000000001"
+      assetB = field "asset_id" "10000000-0000-4000-8000-000000000002"
+      closing = snapshot True "canceled" "2" "05"
+  forM_ [(assetA ack,old),(ack,assetA old)] $ \(a,b) -> do
+    (_,_,known) <- require "known asset" (confirmReplacement change a b new)
+    check "conflicting asset after omission" (isNothing (cancellationEvidence known (assetB closing)))
+    retained <- require "preserve on pending" (cancellationEvidence known (snapshot True "pending_cancel" "1" "05"))
+    check "preserved asset" (isNothing (cancellationEvidence retained (assetB (snapshot True "canceled" "2" "06"))))
+  check "conflicting snapshots" (isNothing (confirmReplacement change (assetA ack) (assetB old) new))
+  check "contradictory position" (isNothing (confirmReplacement change
+    (field "position_intent" "buy_to_open" ack) old (field "position_intent" "buy_to_close" new)))
   putStrLn "PASS pending cancellation, partial fills, competing fill and successor cancellation"

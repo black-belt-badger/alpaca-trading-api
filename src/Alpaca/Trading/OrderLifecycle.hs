@@ -311,7 +311,10 @@ inspectOrder buy@(DayLimitBuy cid terms _) expectedParent bytes = do
   let asset = case orderAssetId simple of
         Just (Reported ident) -> Just (T.toLower ident)
         _ -> Nothing
-  pure (TrackedOrder buy uid expectedParent observed asset, successor evidence)
+      position = case KM.lookup "position_intent" fields of
+        Just (String value) -> Just value
+        _ -> Nothing
+  pure (TrackedOrder buy uid expectedParent observed (asset,position), successor evidence)
 
 -- | The exact paper insufficient-buying-power denial. Other errors,
 -- including duplicate IDs, require reconciliation.
@@ -325,7 +328,9 @@ submissionDenied _ _ = False
 
 -- | An observed original or a successor confirmed by both REST reads.
 -- Retain this value to bind later evidence to the same terms and lineage.
-data TrackedOrder = TrackedOrder DayLimitBuy Text (Maybe Text) Observation (Maybe Text)
+data TrackedOrder = TrackedOrder DayLimitBuy Text (Maybe Text) Observation Identity
+
+type Identity = (Maybe Text, Maybe Text)
 
 -- | Bind an original snapshot to the expected order UUID and client ID.
 trackOrder :: DayLimitBuy -> Text -> ByteString -> Maybe TrackedOrder
@@ -370,20 +375,29 @@ replacementId change bytes = trackedId <$> candidate change bytes
 candidate :: Replacement -> ByteString -> Maybe TrackedOrder
 candidate (Replacement original buy) bytes = do
   (new,next) <- inspectOrder buy (Just (trackedId original)) bytes
-  guard (next == Nothing && trackedId new /= trackedId original && sameAsset original new &&
+  guard (next == Nothing && trackedId new /= trackedId original &&
          orderTime (trackedObservation new) >= orderTime (trackedObservation original) &&
          observedStatus (trackedObservation new) /= Replaced)
-  pure new
+  ident <- mergeIdentity [original,new]
+  pure (retain ident new)
 
-sameAsset :: TrackedOrder -> TrackedOrder -> Bool
-sameAsset (TrackedOrder _ _ _ _ a) (TrackedOrder _ _ _ _ b) =
-  a == Nothing || b == Nothing || a == b
+-- A missing field cannot erase an earlier observation. Merge independently
+-- because the asset UUID and position intent may arrive in different reads.
+mergeIdentity :: [TrackedOrder] -> Maybe Identity
+mergeIdentity snapshots = (,) <$> known fst <*> known snd
+  where
+    known field = case [value | TrackedOrder _ _ _ _ ident <- snapshots, Just value <- [field ident]] of
+      [] -> Just Nothing
+      x:xs -> guard (all (== x) xs) >> pure (Just x)
+
+retain :: Identity -> TrackedOrder -> TrackedOrder
+retain ident (TrackedOrder buy uid parent view _) = TrackedOrder buy uid parent view ident
 
 -- Require consistent cumulative evidence. Equal timestamps cannot order
 -- conflicting events. Never promote a terminal observation to another state.
 advances :: TrackedOrder -> TrackedOrder -> Bool
 advances old new =
-  trackedId old == trackedId new && sameAsset old new &&
+  trackedId old == trackedId new &&
   (a == b || (orderTime a < orderTime b && compatible && progress))
   where
     a = trackedObservation old
@@ -408,7 +422,8 @@ confirmReplacement change@(Replacement original@(TrackedOrder buy _ _ _ _) _) ac
   proposed <- candidate change ack
   (old,next) <- inspectOrder buy Nothing oldBytes
   new <- candidate change newBytes
-  guard (advances original old && advances proposed new && sameAsset old new && sameAsset old proposed)
+  guard (advances original old && advances proposed new)
+  ident <- mergeIdentity [original,proposed,old,new]
   let a = trackedObservation old
       b = trackedObservation new
       oldId = trackedId old
@@ -419,7 +434,7 @@ confirmReplacement change@(Replacement original@(TrackedOrder buy _ _ _ _) _) ac
         Just (ReplacementObserved oldId newId)
     (Filled, Rejected) | next == Nothing -> Just (ReplacementRejected oldId newId)
     _ -> Nothing
-  pure (result,old,new)
+  pure (result,retain ident old,retain ident new)
 
 -- | Only currently open originals and confirmed successors can be canceled.
 -- Pending cancellation can be observed but must not be sent again.
@@ -429,12 +444,13 @@ cancelEligible target = observedStatus (trackedObservation target) `elem` [New, 
 -- | Validate a fresh GET against the prior snapshot, including any
 -- predecessor. Retain the known asset ID when a later read omits it.
 cancellationEvidence :: TrackedOrder -> ByteString -> Maybe TrackedOrder
-cancellationEvidence prior@(TrackedOrder buy _ parent view asset) bytes = do
+cancellationEvidence prior@(TrackedOrder buy _ parent view _) bytes = do
   guard (cancelEligible prior || observedStatus view == PendingCancel)
-  (current@(TrackedOrder _ uid _ observed ident),next) <- inspectOrder buy parent bytes
+  (current@(TrackedOrder _ _ _ observed _),next) <- inspectOrder buy parent bytes
   guard (next == Nothing && advances prior current)
   guard (observedStatus observed `elem` [New, PartiallyFilled, PendingCancel, Canceled, Filled, Expired])
-  pure (TrackedOrder buy uid parent observed (maybe asset Just ident))
+  ident <- mergeIdentity [prior,current]
+  pure (retain ident current)
 
 -- | Neither the DELETE receipt nor a pending status confirms cancellation.
 cancellationResult :: TrackedOrder -> Settlement
