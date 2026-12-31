@@ -385,8 +385,9 @@ in the table, with **no per-class account coverage claimed**.
   class and `mleg` placeholders. These are field tests. They do not prove
   any submission combination is accepted. Dedicated per-class round trips,
   including OCO and OTO, remain open for all three order reads.
-- Event contracts require a Yes or No side. The current position and order
-  projections omit `event_outcome`. They cannot distinguish both holdings
+- Event contract orders require `event_outcome` (`yes` or `no`) in addition
+  to `side` (`buy` or `sell`). The current position and order projections
+  omit `event_outcome`. They cannot distinguish both holdings
   reliably. Exercise and do-not-exercise instructions are separate option
   operations. Neither follows from reading positions.
 - Replacement needs its own eligibility matrix. IPO indications alone can
