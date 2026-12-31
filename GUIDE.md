@@ -525,12 +525,15 @@ are unavailable, confirmation of replacement or a full-fill race
 conservatively requires ordered snapshots. A still-open original can
 continue to fill after rejection. Its later partial fills are retained.
 If the original fills in full after rejection, both snapshots are returned
-with `Unresolved`. The fill cannot explain the earlier rejection. A price
-change preserves the day expiration across both order UUIDs.
+with `Unresolved`. The fill cannot explain the earlier rejection. After a lost PATCH,
+full-fill race recovery requires explicit fill and rejection times.
+Repeated snapshots without those times cannot establish the sequence.
+A price change preserves the day expiration across both order UUIDs.
 A later repeat observation cannot override an earlier conflicting one.
 
 Use `cancelEligible` for a new or partially filled original or confirmed
 successor. Feed each later GET through `cancellationEvidence` using the
 last accepted snapshot. `cancellationResult` preserves the cumulative fill
-on cancellation, expiration or a competing fill. Pending remains unresolved.
+on cancellation, expiration or a competing fill. Pending remains unresolved. A failed
+cancellation can return to an open order with additional fills.
 Cumulative averages must imply a positive incremental execution cost within the limit. Inconclusive rounded values may leave the result unresolved. A receipt alone never establishes the outcome. These functions do no I/O.

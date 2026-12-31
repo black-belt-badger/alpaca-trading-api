@@ -473,7 +473,8 @@ advances old@(TrackedOrder (DayLimitBuy _ terms _) _ _ _ _) new =
       PendingNew -> observedStatus b /= Accepted
       New -> observedStatus b `notElem` [Accepted, PendingNew]
       PartiallyFilled -> observedStatus b `elem` [PartiallyFilled, PendingCancel, Filled, Canceled, Expired]
-      PendingCancel -> observedStatus b `elem` [PendingCancel, Filled, Canceled, Expired]
+      -- A cancellation can fail and leave the order open.
+      PendingCancel -> observedStatus b `elem` [New, PartiallyFilled, PendingCancel, Filled, Canceled, Expired]
       terminal -> observedStatus b == terminal && cumulativeFill b == cumulativeFill a
 
 -- | Check PATCH acknowledgement, predecessor GET and successor GET in
@@ -515,6 +516,11 @@ settlePair change@(Replacement original@(TrackedOrder buy _ _ _ _) _) receipt ol
   -- A rejected successor leaves the original able to trade. Preserve a
   -- later full fill without asserting that it caused the rejection.
       ordered = all (effectiveAt old <=) candidateBounds
+      -- A fresh recovery call has no history of earlier rejected GETs.
+      -- A later updated_at alone cannot establish the cause of rejection.
+      raceOrdered = ordered && case receipt of
+        Just _ -> True
+        Nothing -> terminalTime old /= Nothing && terminalTime new /= Nothing
   ident <- mergeIdentity (original:old:new:catMaybes [proposed])
   let a = trackedObservation old
       b = trackedObservation new
@@ -524,7 +530,7 @@ settlePair change@(Replacement original@(TrackedOrder buy _ _ _ _) _) receipt ol
     (Replaced, state) | ordered && next == Just newId && cumulativeFill a == 0 &&
       state `elem` [New, PartiallyFilled, Filled, Canceled, Expired] ->
         Just (ReplacementObserved oldId newId)
-    (Filled, Rejected) | next == Nothing && not ordered -> Just Unresolved
+    (Filled, Rejected) | next == Nothing && not raceOrdered -> Just Unresolved
     (state, Rejected) | next == Nothing &&
       state `elem` [New, PartiallyFilled, Filled, Canceled, Expired] ->
         Just (ReplacementRejected oldId newId)

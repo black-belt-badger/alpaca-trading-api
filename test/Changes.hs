@@ -96,6 +96,9 @@ changeTests = do
         (alter "9.75" avg (snapshot False "canceled" "4" "04"))
   check "bounded incremental fill" (not (isNothing (fourth "9.8125")) &&
     all (isNothing . fourth) ["1.00","7.3125","9.812500001","10.00"])
+  reopened <- require "failed cancel" (cancellationEvidence pending (snapshot False "partially_filled" "4" "04"))
+  check "further fills on open order" (cumulativeFill (trackedObservation reopened) == 4 &&
+    cancelEligible reopened && cancellationResult reopened == Unresolved)
   check "eligibility" (cancelEligible open && cancelEligible child &&
     all (not . cancelEligible) [pending,final,filled,prior])
   check "quantities" (cancellationResult pending == Unresolved &&
@@ -127,6 +130,7 @@ changeTests = do
   forM_ [confirm (at "filled_at" "03" lost) (at "failed_at" "02" rejected),
          confirm (at "filled_at" "05" lateFill) rejected,confirm lateFill rejected,
          recoverReplacement change lateFill rejected,
+         recoverReplacement change lateFill (snapshot True "rejected" "0" "06"),
          confirmReplacement change (snapshot True "rejected" "0" "02") lost rejected] $ \pair -> do
     (decision,observed,_) <- require "retain later full fill" pair
     check "no inferred race" (decision == Unresolved && cumulativeFill (trackedObservation observed) == 10)
@@ -134,6 +138,9 @@ changeTests = do
   check "changed expiry" (isNothing (confirm (at "expires_at" "50" old) (at "expires_at" "55" new)))
   (_,_,withExpiry) <- require "shared expiry" (confirm (at "expires_at" "50" old) new)
   check "expiration survives sparse reads" (isNothing (cancellationEvidence withExpiry (at "expires_at" "55" closing)))
+  (knownRace,_,_) <- require "recovered race" (recoverReplacement change
+    (at "filled_at" "03" lost) (at "failed_at" "04" rejected))
+  check "explicit chronology" (knownRace == ReplacementRejected oldId newId)
   check "ordered race" (not (isNothing (confirm (at "filled_at" "03" lost) (at "failed_at" "04" rejected))))
   forM_ ["created_at","submitted_at","expires_at"] $ \key ->
     check "changed order times" (isNothing (confirmReplacement change (at key "02" ack) old (at key "03" new)))
