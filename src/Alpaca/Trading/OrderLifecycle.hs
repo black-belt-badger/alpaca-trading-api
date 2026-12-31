@@ -256,9 +256,9 @@ submissionEvidence (DayLimitBuy cid terms _) bytes = do
   observed <- observation uid terms simple
   guard (observedStatus observed `notElem` [Replaced, PendingReplace])
   guard (observedStatus observed /= PendingCancel || cumulativeFill observed < shares terms)
-  Present limit <- pure (limitPrice simple)
+  Present capPrice <- pure (limitPrice simple)
   case filledAvgPrice simple of
-    Present avg -> guard (Updates.compareDecimal avg limit /= GT)
+    Present avg -> guard (Updates.compareDecimal avg capPrice /= GT)
     _ -> pure ()
   guard (case (cumulativeFill observed, fillAverage observed) of
     (0, Nothing) -> True
