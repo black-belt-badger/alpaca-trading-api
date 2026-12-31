@@ -255,3 +255,133 @@ stack --system-ghc --no-install-ghc --lock-file=error-on-write sdist . --tar-dir
 archive=alpaca-trading-api-0.1.0.0.tar.gz
 bash scripts/check-python.sh "$BASE" "$OUT/cabal/$archive" "$OUT/stack/$archive"
 ```
+
+## US Trading coverage on 31 December 2026
+
+This inventory follows the Trading section of the [US reference](https://docs.alpaca.markets/us/llms.txt).
+Each method links to its schema. The 58 HTTP operations include one SSE
+subscription. The Trading WebSocket is counted separately. A listed paper
+server indicates a candidate for verification. Account permission and a
+successful call are separate questions.
+
+- **Paper** shows prior evidence (yes), a documented server only (listed),
+  a product needing separate confirmation (check), a deprecated route
+  (legacy) or an explicit exclusion (no).
+- **Permission** names the action or product prerequisite. Use paper
+  credentials and check account restrictions, approval level and instrument
+  eligibility before assuming access. No account was queried for this audit.
+- **Code** distinguishes a typed GET and Client dispatch (read), pure
+  lifecycle evidence types with test-only commands (model), and a gap (none).
+- **Replay** identifies the unchanged installed caller (nine), scripted
+  lifecycle cases (fixture), or no corresponding test (none).
+- **Account** records the [29 December Demo check](https://hackage.haskell.org/package/alpaca-trading-demo-0.1.0.0/docs/alpaca-trading-demo/Walkthrough.html)
+  per operation. This covers one account and selected inputs. A dash means
+  there is no verification claim. **Hackage** is the released API version.
+
+| Method and route | Paper | Permission | Code | Replay | Account | Hackage |
+|---|---|---|---|---|---|---|
+| [GET `/v2/account`](https://docs.alpaca.markets/us/reference/getaccount-1.md) | yes | account read | read | nine | pass | 0.1.0.0 |
+| [GET `/v2/assets`](https://docs.alpaca.markets/us/reference/get-v2-assets-1.md) | yes | asset read | read | nine | pass | 0.1.0.0 |
+| [GET `/v2/assets/{symbol_or_asset_id}`](https://docs.alpaca.markets/us/reference/get-v2-assets-symbol_or_asset_id.md) | yes | asset read | read | nine | pass | 0.1.0.0 |
+| [GET `/v2/options/contracts`](https://docs.alpaca.markets/us/reference/get-options-contracts.md) | listed | options reference | none | none | — | — |
+| [GET `/v2/options/contracts/{symbol_or_id}`](https://docs.alpaca.markets/us/reference/get-option-contract-symbol_or_id.md) | listed | options reference | none | none | — | — |
+| [GET `/v2/corporate_actions/announcements/{id}`](https://docs.alpaca.markets/us/reference/get-v2-corporate_actions-announcements-id-1.md) | legacy | retired scope | none | none | — | — |
+| [GET `/v2/corporate_actions/announcements`](https://docs.alpaca.markets/us/reference/get-v2-corporate_actions-announcements-1.md) | legacy | retired scope | none | none | — | — |
+| [POST `/v2/orders`](https://docs.alpaca.markets/us/reference/postorder.md) | listed | trade | model | fixture | — | — |
+| [GET `/v2/orders`](https://docs.alpaca.markets/us/reference/getallorders-1.md) | yes | order read | read | nine | pass | 0.1.0.0 |
+| [DELETE `/v2/orders`](https://docs.alpaca.markets/us/reference/deleteallorders-1.md) | listed | trade | none | none | — | — |
+| [GET `/v2/orders:by_client_order_id`](https://docs.alpaca.markets/us/reference/getorderbyclientorderid.md) | yes | order read | read | nine | pass | 0.1.0.0 |
+| [GET `/v2/orders/{order_id}`](https://docs.alpaca.markets/us/reference/getorderbyorderid-1.md) | yes | order read | read | nine | pass | 0.1.0.0 |
+| [PATCH `/v2/orders/{order_id}`](https://docs.alpaca.markets/us/reference/patchorderbyorderid-1.md) | listed | trade | model | fixture | — | — |
+| [DELETE `/v2/orders/{order_id}`](https://docs.alpaca.markets/us/reference/deleteorderbyorderid-1.md) | listed | trade | model | fixture | — | — |
+| [GET `/v2/positions`](https://docs.alpaca.markets/us/reference/getallopenpositions.md) | yes | positions read | read | nine | pass | 0.1.0.0 |
+| [DELETE `/v2/positions`](https://docs.alpaca.markets/us/reference/deleteallopenpositions-1.md) | listed | trade | none | none | — | — |
+| [GET `/v2/positions/{symbol_or_asset_id}`](https://docs.alpaca.markets/us/reference/getopenposition-1.md) | yes | positions read | read | nine | pass | 0.1.0.0 |
+| [DELETE `/v2/positions/{symbol_or_asset_id}`](https://docs.alpaca.markets/us/reference/deleteopenposition-1.md) | listed | trade | none | none | — | — |
+| [POST `/v2/positions/{symbol_or_contract_id}/exercise`](https://docs.alpaca.markets/us/reference/optionexercise.md) | listed | options approval and holding | none | none | — | — |
+| [POST `/v2/positions/{symbol_or_contract_id}/do-not-exercise`](https://docs.alpaca.markets/us/reference/optiondonotexercise.md) | listed | options approval and holding | none | none | — | — |
+| [GET `/v2/account/portfolio/history`](https://docs.alpaca.markets/us/reference/getaccountportfoliohistory-1.md) | listed | portfolio read | none | none | — | — |
+| [GET `/v2/watchlists`](https://docs.alpaca.markets/us/reference/getwatchlists-1.md) | listed | watchlist read | none | none | — | — |
+| [POST `/v2/watchlists`](https://docs.alpaca.markets/us/reference/postwatchlist-1.md) | listed | watchlist write | none | none | — | — |
+| [GET `/v2/watchlists/{watchlist_id}`](https://docs.alpaca.markets/us/reference/getwatchlistbyid-1.md) | listed | watchlist read | none | none | — | — |
+| [PUT `/v2/watchlists/{watchlist_id}`](https://docs.alpaca.markets/us/reference/updatewatchlistbyid-1.md) | listed | watchlist write | none | none | — | — |
+| [POST `/v2/watchlists/{watchlist_id}`](https://docs.alpaca.markets/us/reference/addassettowatchlist-1.md) | listed | watchlist write | none | none | — | — |
+| [DELETE `/v2/watchlists/{watchlist_id}`](https://docs.alpaca.markets/us/reference/deletewatchlistbyid-1.md) | listed | watchlist write | none | none | — | — |
+| [GET `/v2/watchlists:by_name`](https://docs.alpaca.markets/us/reference/getwatchlistbyname-1.md) | listed | watchlist read | none | none | — | — |
+| [PUT `/v2/watchlists:by_name`](https://docs.alpaca.markets/us/reference/updatewatchlistbyname-1.md) | listed | watchlist write | none | none | — | — |
+| [POST `/v2/watchlists:by_name`](https://docs.alpaca.markets/us/reference/addassettowatchlistbyname-1.md) | listed | watchlist write | none | none | — | — |
+| [DELETE `/v2/watchlists:by_name`](https://docs.alpaca.markets/us/reference/deletewatchlistbyname-1.md) | listed | watchlist write | none | none | — | — |
+| [DELETE `/v2/watchlists/{watchlist_id}/{symbol}`](https://docs.alpaca.markets/us/reference/removeassetfromwatchlist-1.md) | listed | watchlist write | none | none | — | — |
+| [GET `/v2/account/configurations`](https://docs.alpaca.markets/us/reference/getaccountconfig-1.md) | listed | settings read | none | none | — | — |
+| [PATCH `/v2/account/configurations`](https://docs.alpaca.markets/us/reference/patchaccountconfig-1.md) | listed | settings write | none | none | — | — |
+| [GET `/v2/account/activities`](https://docs.alpaca.markets/us/reference/getaccountactivities-2.md) | listed | activity read | none | none | — | — |
+| [GET `/v2/account/activities/{activity_type}`](https://docs.alpaca.markets/us/reference/getaccountactivitiesbyactivitytype-1.md) | listed | activity read | none | none | — | — |
+| [GET `/v2/calendar`](https://docs.alpaca.markets/us/reference/legacycalendar.md) | listed | market hours | none | none | — | — |
+| [GET `/v2/clock`](https://docs.alpaca.markets/us/reference/legacyclock.md) | yes | market hours | read | nine | pass | 0.1.0.0 |
+| [GET `/v3/calendar/{market}`](https://docs.alpaca.markets/us/reference/calendar-2.md) | listed | market hours | none | none | — | — |
+| [GET `/v3/clock`](https://docs.alpaca.markets/us/reference/clock-1.md) | listed | market hours | none | none | — | — |
+| [GET `/v2/wallets`](https://docs.alpaca.markets/us/reference/listcryptofundingwallets.md) | check | crypto funding | none | none | — | — |
+| [GET `/v2/wallets/transfers`](https://docs.alpaca.markets/us/reference/listcryptofundingtransfers.md) | check | crypto funding | none | none | — | — |
+| [GET `/v2/wallets/transfers/{transfer_id}`](https://docs.alpaca.markets/us/reference/getcryptofundingtransfer.md) | check | crypto funding | none | none | — | — |
+| [GET `/v2/wallets/whitelists`](https://docs.alpaca.markets/us/reference/listwhitelistedaddress.md) | check | crypto funding | none | none | — | — |
+| [POST `/v2/wallets/whitelists`](https://docs.alpaca.markets/us/reference/createwhitelistedaddress.md) | check | crypto funding | none | none | — | — |
+| [DELETE `/v2/wallets/whitelists/{whitelisted_address_id}`](https://docs.alpaca.markets/us/reference/deletewhitelistedaddress.md) | check | crypto funding | none | none | — | — |
+| [GET `/v2/wallets/fees/estimate`](https://docs.alpaca.markets/us/reference/getcryptotransferestimate.md) | check | crypto funding | none | none | — | — |
+| [GET `/v2/wallets/travel-rule/vasps`](https://docs.alpaca.markets/us/reference/searchvasps-1.md) | check | crypto funding | none | none | — | — |
+| [PATCH `/v2/wallets/whitelists/{whitelisted_address_id}/travel-rule-info`](https://docs.alpaca.markets/us/reference/updatewhitelistedaddresstravelruleinfo-1.md) | check | crypto funding | none | none | — | — |
+| [POST `/v2/tokenization/mint`](https://docs.alpaca.markets/us/reference/posttokenizationmint.md) | check | authorized participant | none | none | — | — |
+| [GET `/v2/tokenization/requests`](https://docs.alpaca.markets/us/reference/gettokenizationrequests.md) | check | authorized participant | none | none | — | — |
+| [GET `/v2/tokenization/requests/{tokenization_request_id}`](https://docs.alpaca.markets/us/reference/gettokenizationrequest.md) | check | authorized participant | none | none | — | — |
+| [GET `/v2/tokenization/requests:by_client_request_id`](https://docs.alpaca.markets/us/reference/gettokenizationrequestbyclientrequestid.md) | check | authorized participant | none | none | — | — |
+| [GET `/v1/locates`](https://docs.alpaca.markets/us/reference/listlocates.md) | no | stock borrow | none | none | — | — |
+| [POST `/v1/locates`](https://docs.alpaca.markets/us/reference/createlocates.md) | no | stock borrow | none | none | — | — |
+| [GET `/v1/locates/{locate_id}`](https://docs.alpaca.markets/us/reference/getlocate.md) | no | stock borrow | none | none | — | — |
+| [GET `/v1/locates/quotes`](https://docs.alpaca.markets/us/reference/listlocatequotes.md) | no | stock borrow | none | none | — | — |
+| [GET `/v2beta1/events/activities`](https://docs.alpaca.markets/us/reference/subscribetoactivitiessse.md) | check | activity stream | none | none | — | — |
+
+### Order submission by asset and class
+
+The [submission schema](https://docs.alpaca.markets/us/reference/postorder.md)
+describes the following combinations. Check the rules for each order type,
+time in force, session and quantity separately. No submission is shipped or
+verified on an account. Only the first row has a synthetic lifecycle, restricted
+to a whole-share day limit order.
+
+| Asset | Order class | Types in the reference | Paper and eligibility |
+|---|---|---|---|
+| US equity | simple | market, limit, stop, stop_limit, trailing_stop | Check tradability and buying power |
+| US equity | bracket, oco, oto | Conditional legs with class-specific constraints | Check leg rules separately |
+| US option | simple | market, limit, stop, stop_limit | Requires eligible contract and options approval |
+| US option | mleg | market, limit | Check strategy level and individual legs |
+| Crypto | simple | market, limit, stop_limit | Check crypto eligibility and pair |
+| Event contract | simple | limit | Paper only in the schema, check eligibility |
+| IPO | specialist indication of interest | Separate offering rules | Paper availability unverified |
+
+An empty class denotes simple where supported. The IPO order asset class
+differs from the IPO asset attribute. Asset discovery, including index metadata,
+does not establish tradability. Fractional, notional, extended-hours and
+short-sale behavior all need separate evidence.
+
+### Streams and remaining work
+
+The [paper WebSocket](https://docs.alpaca.markets/us/docs/websocket-streaming)
+uses `wss://paper-api.alpaca.markets/stream` and an acknowledged
+`trade_updates` subscription. Main includes a pure decoder and Client loopback
+recovery. Tests cover a lost fill and a REST snapshot. Paper account stream
+access is unverified and the feature is unreleased. The beta activity SSE
+route above needs its own implementation and access check.
+
+1. Complete one equity day limit workflow. Check a lost submission reply
+   by client ID, replacement and cancellation races, then confirm the final
+   order through REST. A snapshot cannot recreate missed individual fills.
+2. Extend reads to portfolio, activities, calendar, multi-market clock,
+   settings, watchlists and option contracts. Track watchlist and settings
+   writes, bulk actions, position closes and options instructions separately.
+3. Leave locates outside paper scope. Use Market Data for the successor
+   to legacy corporate announcements. Keep crypto funding, tokenization
+   and other specialist permissions separate from ordinary paper trading.
+
+The offline verification script checks the released caller's four source
+files against the 0.1.0.0 archive, then builds and runs that caller against
+the candidate installed package. The nine operations are a compatibility
+baseline. They do not measure asset, parameter or order-class coverage.
