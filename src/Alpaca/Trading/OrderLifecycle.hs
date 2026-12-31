@@ -504,7 +504,10 @@ settlePair change@(Replacement original@(TrackedOrder buy _ _ _ _) _) receipt ol
       candidateBounds = effectiveAt new :
         [effectiveAt prior | Just prior <- [proposed], observedStatus (trackedObservation prior)
           `elem` [New, PartiallyFilled, Filled, Canceled, Expired, Rejected, PendingCancel]]
-  guard (all (effectiveAt old <=) candidateBounds)
+  -- An unreplaced order can keep trading after rejection. Only an
+  -- effective replacement or a terminal fill race orders the two events.
+  guard (observedStatus (trackedObservation old) `notElem` [Replaced,Filled] ||
+         all (effectiveAt old <=) candidateBounds)
   ident <- mergeIdentity (original:old:new:catMaybes [proposed])
   let a = trackedObservation old
       b = trackedObservation new

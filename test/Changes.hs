@@ -74,6 +74,11 @@ changeTests = do
   (declined,some,_) <- require "partial race" (confirm someFilled rejected)
   check "retained original" (declined == ReplacementRejected oldId newId &&
     cumulativeFill (trackedObservation some) == 3 && cancelEligible some)
+  let laterPartial = snapshot False "partially_filled" "3" "05"
+  forM_ [confirm laterPartial rejected,recoverReplacement change laterPartial rejected] $ \pair -> do
+    (decision,observed,_) <- require "later partial fill" pair
+    check "partial after rejection" (decision == ReplacementRejected oldId newId &&
+      cumulativeFill (trackedObservation observed) == 3 && cancelEligible observed)
   check "reserved successor ID" (Read.target (replacementLookup change) ==
     "/v2/orders:by_client_order_id?client_order_id=fixture-next")
   (recovered,_,_) <- require "lost PATCH" (recoverReplacement change old new)

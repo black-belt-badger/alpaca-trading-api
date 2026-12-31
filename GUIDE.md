@@ -521,7 +521,9 @@ If the PATCH reply was lost, use `replacementLookup` for the reserved
 successor ID and `recoverReplacement` with the two REST bodies. No
 receipt is inferred and the PATCH must not be repeated. Missing, stale, mismatched
 or contradictory evidence cannot confirm a pair. When terminal timestamps
-are unavailable, confirmation conservatively requires ordered snapshots.
+are unavailable, confirmation of replacement or a full-fill race
+conservatively requires ordered snapshots. A still-open original can
+continue to fill after rejection. Its later partial fills are retained.
 A later repeat observation cannot override an earlier conflicting one.
 
 Use `cancelEligible` for a new or partially filled original or confirmed
