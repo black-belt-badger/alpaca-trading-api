@@ -55,7 +55,7 @@ The post-release cursor regression adds an invented invalid time bound.
 ```
 099f013904c29273e3968ba5787b370d7b10e868656195e1a7f44282248710d8  .python-guard.jsonl
 c4c7ee5c62c766f631f1aa75d062ef2e07ca38febbcfdd215b908faf47a99aa8  CHANGELOG.md
-0ca0ac7e5949bb9f625a4910c26092a0eed5db46a5db8c6c2afc1b5dffd2e0e8  GUIDE.md
+2ce9bb81d776fb78f5998dcb9025b6b4c3c293b0b14ff4c2c1de714dca116742  GUIDE.md
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  LICENSE
 9e6000587e5f7df3e1a6fa48bcc0a35b6377766156847c27a816dda161d8b6a3  README.md
 321b41466d22580d609922808121a80d04bdaac1132d795ddef50ac9cd029f7d  alpaca-trading-api.cabal

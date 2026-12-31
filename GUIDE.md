@@ -484,7 +484,20 @@ Other intents and invalid inputs return `Left InvalidIntent`.
 
 The opaque result fixes a simple buy, day duration and regular hours.
 `submissionBody` renders exact POST bytes. `submissionLookup` uses that
-same ID for recovery. See [the frozen exchange](test/Submission.hs).
+same ID for recovery. The source archive freezes this exchange in `test/Submission.hs`.
+
+Request to `POST /v2/orders`
+
+```json
+{"symbol":"FIXTURE-A","qty":"10","limit_price":"10.00","side":"buy","type":"limit","time_in_force":"day","order_class":"simple","extended_hours":false,"client_order_id":"fixture-submit"}
+```
+
+Synthetic 200 response
+
+```json
+{"id":"00000000-0000-4000-8000-000000000002","client_order_id":"fixture-submit","symbol":"FIXTURE-A","asset_class":"us_equity","qty":"10","limit_price":"10.00","side":"buy","type":"limit","time_in_force":"day","order_class":"simple","extended_hours":false,"notional":null,"status":"new","filled_qty":"0","filled_avg_price":null,"updated_at":"2026-01-02T03:04:01Z"}
+```
+
 `submissionEvidence` checks identity, terms, lineage, status and fills
 at the reported instant. `submissionDenied` recognizes only a complete
 403 with only code 40310000 and message `insufficient buying power`. Ambiguous results never authorize a retry.
