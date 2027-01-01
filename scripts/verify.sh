@@ -71,6 +71,14 @@ tar xzf "$pkg.tar.gz"
 cd "$pkg"
 cmp FIXTURES.md "$root/FIXTURES.md"
 verify_package --markdown
+docs_stack=("${locked[@]}" --stack-yaml stack-source-checks.yaml)
+docs_tools=$("${docs_stack[@]}" path --snapshot-install-root)
+docs_checker="$docs_tools/bin/haddock-bundles"
+docs=("${docs_stack[@]}" exec -- runghc -package=aeson -package=xml-conduit -package=temporary -Wall -Werror scripts/Documentation.hs)
+"${docs[@]}" --coverage-policy > "$out/haddock-coverage.json"
+read -r revision _ < "$out/source.sha256"
+"$docs_checker" --policy "$out/haddock-coverage.json" check-coverage \
+    alpaca-trading-api.cabal lib "$revision" "$(uname -m)-linux" "ghc-$(ghc --numeric-version)"
 cp scripts/probes.sh "$out"
 bash scripts/install.sh "$out" "${pkg#alpaca-trading-api-}"
 # Stack already requests Hoogle for the package. Forwarding --hoogle also breaks index generation.
@@ -79,10 +87,7 @@ cabal haddock --offline --haddock-for-hackage
 cp "dist-newstyle/$pkg-docs.tar.gz" "$out"
 tar xzf "$out/$pkg-docs.tar.gz" -C "$out"
 tar tzf "$out/$pkg-docs.tar.gz" > "$out/docs.members"
-docs_stack=("${locked[@]}" --stack-yaml stack-source-checks.yaml)
-docs_tools=$("${docs_stack[@]}" path --snapshot-install-root)
-"${docs_stack[@]}" exec -- runghc -package=xml-conduit -package=temporary -Wall -Werror \
-    scripts/Documentation.hs "$docs_tools/bin/haddock-bundles" "$out" \
+"${docs[@]}" "$docs_checker" "$out" \
     "$out/$pkg-docs" .stack-work/dist/*/*/doc/html/alpaca-trading-api
 cd "$out"
 sha256sum -c source.sha256
