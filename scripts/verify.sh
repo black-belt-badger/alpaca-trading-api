@@ -78,7 +78,8 @@ docs=("${docs_stack[@]}" exec -- runghc -package=aeson -package=xml-conduit -pac
 "${docs[@]}" --coverage-policy > "$out/haddock-coverage.json"
 read -r revision _ < "$out/source.sha256"
 "$docs_checker" --policy "$out/haddock-coverage.json" check-coverage \
-    alpaca-trading-api.cabal lib "$revision" "$(uname -m)-linux" "ghc-$(ghc --numeric-version)"
+    alpaca-trading-api.cabal lib "$revision" "$(uname -m)-linux" "ghc-$(ghc --numeric-version)" \
+    --flag synthetic-lifecycle=false
 cp scripts/probes.sh "$out"
 bash scripts/install.sh "$out" "${pkg#alpaca-trading-api-}"
 # Stack already requests Hoogle for the package. Forwarding --hoogle also breaks index generation.
