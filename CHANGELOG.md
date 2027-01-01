@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Track one price replacement and reconcile cancellation against REST snapshots.
+
 Add a pure regular-hours equity limit buy contract and matching response checks.
 
 Add the bounded pure JSON projection for synthetic paper order-update replay.

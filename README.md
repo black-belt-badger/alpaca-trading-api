@@ -44,3 +44,6 @@ or account permissions are granted.
 
 The unreleased [day limit buy contract](GUIDE.md#day-limit-buy-contract)
 prepares JSON and checks replies offline. It has no transport.
+
+The same pure lifecycle module checks [price changes and cancellations](GUIDE.md#price-replacement-and-cancellation)
+using synthetic order evidence.

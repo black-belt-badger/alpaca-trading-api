@@ -158,11 +158,23 @@ replaceBytes from to raw =
 
 replaceCases :: FilePath -> IO ()
 replaceCases root = do
+  let (originalClient,originalTerms,initialBytes) = seed4
+      rejectedBytes = replyOrder replacement "fixture-replace" "4" "15.0" "rejected" "0" time2 "false"
+        [("replaces",uuid old),("failed_at",quote time2)]
+      filledBytes = replyOrder old "fixture-original" "4" "10.00" "filled" "4" time1 "false"
+        [("filled_at",quote time1)]
+  initialBuy <- either (fail . show) pure (prepareDayLimitBuy (SubmitLimit originalClient originalTerms))
+  initialOrder <- maybe (fail "initial order") pure (trackOrder initialBuy old initialBytes)
+  priceChange <- either (fail . show) pure (prepareReplacement initialOrder "fixture-replace" 1500)
   forM_
     [ ("05-replace", goodReplace, oldReplacement "false", ReplacementObserved old replacement, 6000, 0)
-    , ("06-rejected-full", newReplacement "rejected" "0" "false", targetBody "4" "filled" "4" time1,
+    , ("06-rejected-full", rejectedBytes, filledBytes,
         ReplacementRejected old replacement, 4000, 4)
-    , ("06-rejected-partial", newReplacement "rejected" "0" "false", targetBody "4" "partially_filled" "3" time1,
+    , ("06-rejected-unordered", newReplacement "rejected" "0" "false", filledBytes,
+        Unresolved, 10000, 4)
+    , ("06-rejected-reversed", replaceBytes time2 time0 rejectedBytes, filledBytes,
+        Unresolved, 10000, 4)
+    , ("06-rejected-partial", rejectedBytes, targetBody "4" "partially_filled" "3" time1,
         ReplacementRejected old replacement, 4000, 3)
     , ("replace-successor-partial", newReplacement "partially_filled" "2" "false", oldReplacement "false",
         ReplacementObserved old replacement, 6000, 0)
@@ -176,6 +188,13 @@ replaceCases root = do
       scenario root label [seed4] [ok patch goodReplace, ok getReplacement successorBody, ok getOld predecessorBody]
         (0,1,0,2) $ \r _ -> withRun r $ \c -> do
           allow <- writable c
+          -- Exercise the same wire evidence in the public API and the
+          -- restartable simulator, independently of the simulator's ledger.
+          case confirmReplacement priceChange goodReplace predecessorBody successorBody of
+            Nothing -> expect "public unresolved pair" Unresolved (pure settled)
+            Just (decision,observedOld,_) -> do
+              expect "public pair" settled (pure decision)
+              expect "public fills" floor' (pure (cumulativeFill (trackedObservation observedOld)))
           expect "replace receipt" (Recorded replaceAck) (writeOp c allow reprice)
           checkResult c reprice replaceAck Unresolved
           checkHold c 10000
@@ -1269,6 +1288,14 @@ reviewRegressions root = do
       scenario root ("replacement-linked-terminal-successor-" ++ B.unpack state) [seed4]
         [ok patch goodReplace, ok getReplacement (newReplacement state filled "false"),
          ok getOld (oldReplacement "false")] (0,1,0,2) $ \r p -> do
+          let (initialClient,terms0,bytes0) = seed4
+          initialBuy <- either (fail . show) pure (prepareDayLimitBuy (SubmitLimit initialClient terms0))
+          initialOrder <- maybe (fail "terminal seed") pure (trackOrder initialBuy old bytes0)
+          change <- either (fail . show) pure (prepareReplacement initialOrder "fixture-replace" 1500)
+          (publicResult,_,publicChild) <- maybe (fail "terminal public pair") pure
+            (confirmReplacement change goodReplace (oldReplacement "false") (newReplacement state filled "false"))
+          expect "public terminal settlement" (ReplacementObserved old replacement) (pure publicResult)
+          expect "public terminal fill" floor' (pure (cumulativeFill (trackedObservation publicChild)))
           let settled = ReplacementObserved old replacement
               checkSettled c = do
                 checkResult c reprice replaceAck settled
@@ -1525,13 +1552,14 @@ reviewRegressions root = do
         replyOrder old "fixture-submit" "4" "10" state filled at "false" lineage
       baseline = originalAt "new" "0" time1 []
       linked child fill = originalAt "replaced" fill time2 [("replaced_by", uuid child)]
+      laterSuccessor = replaceBytes time1 time2 goodReplace
       expectedPair = ReplacementObserved old replacement
   forM_
     [ ("working", originalAt "partially_filled" "2" time2 [], Lost, OrderConfirmed PartiallyFilled 2, Unresolved, 2, 10000, False)
     , ("pending", originalAt "pending_replace" "2" time2 [], Lost, Unresolved, Unresolved, 2, 10000, False)
     , ("linked", linked replacement "1", Lost, Unresolved, Unresolved, 1, 10000, False)
-    , ("settled", linked replacement "0", Complete 200 goodReplace, expectedPair, expectedPair, 0, 6000, False)
-    , ("settled-lost-submit", linked replacement "0", Complete 200 goodReplace, expectedPair, expectedPair, 0, 6000, True)
+    , ("settled", linked replacement "0", Complete 200 laterSuccessor, expectedPair, expectedPair, 0, 6000, False)
+    , ("settled-lost-submit", linked replacement "0", Complete 200 laterSuccessor, expectedPair, expectedPair, 0, 6000, True)
     , ("stale", originalAt "partially_filled" "2" time0 [], Lost, OrderConfirmed New 0, Unresolved, 0, 10000, False)
     , ("foreign", linked submitted "1", Lost, Unresolved, Unresolved, 0, 10000, False)
     ] $ \(label, predecessorReply, successorReply, submitResolution, pairResolution, floor', charge, lostSubmit) -> do
@@ -1539,7 +1567,7 @@ reviewRegressions root = do
           initialReceipt = if lostSubmit then OutcomeUnknown else originalAck
           initialReply = if lostSubmit then Lost else Complete 200 baseline
       scenario root ("replacement-updates-bound-submit-" ++ label) []
-        [Expect post4 0 initialReply, ok initialRead baseline, ok patch goodReplace,
+        [Expect post4 0 initialReply, ok initialRead baseline, ok patch laterSuccessor,
          Expect getReplacement 0 successorReply, ok getOld predecessorReply] (1,1,0,3) $ \r p -> do
           let checkPair c = do
                 checkResult c originalSubmit initialReceipt submitResolution

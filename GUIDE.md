@@ -502,3 +502,36 @@ Synthetic 200 response
 at the reported instant. `submissionDenied` recognizes only a complete
 403 with only code 40310000 and message `insufficient buying power`. Ambiguous results never authorize a retry.
 These functions perform no I/O, reservation, risk checks or dispatch.
+
+## Price replacement and cancellation
+
+Unreleased, pure contracts for one original and one successor. Bind a
+fresh original GET to the expected buy and UUID with `trackOrder`.
+Use `prepareReplacement` with a fresh client ID and a new limit in cents.
+This subset changes only the price of an unfilled order in the new state.
+It refuses reused IDs, unchanged prices, invalid amounts and other states.
+Reserve IDs and serialize writes outside the library.
+
+`replacementId` identifies a candidate even if the PATCH reply omits the predecessor.
+`confirmReplacement` takes that reply and two GET bodies, original first.
+The original must be replaced with zero fills and link to a successor
+that points back and has advanced beyond acceptance. A rejected successor
+leaves the original's observed fills intact, including partial fills.
+If the PATCH reply was lost, use `replacementLookup` for the reserved
+successor ID and `recoverReplacement` with the two REST bodies. No
+receipt is inferred and the PATCH must not be repeated. Missing, stale, mismatched
+or contradictory evidence cannot confirm a pair. Replacement
+confirmation requires compatible observation times. The original can
+continue to fill after rejection. A full-fill race requires explicit
+`filled_at` before `failed_at`, with or without a PATCH receipt. Otherwise
+both snapshots are retained with `Unresolved`. A later update time
+alone cannot establish which event happened first.
+A price change preserves the day expiration across both order UUIDs.
+A later repeat observation cannot override an earlier conflicting one.
+
+Use `cancelEligible` for a new or partially filled original or confirmed
+successor. Feed each later GET through `cancellationEvidence` using the
+last accepted snapshot. `cancellationResult` preserves the cumulative fill
+on cancellation, expiration or a competing fill. Pending remains unresolved. A failed
+cancellation can return to an open order with additional fills.
+Cumulative averages must imply a positive incremental execution cost within the limit. Inconclusive rounded values may leave the result unresolved. A receipt alone never establishes the outcome. These functions do no I/O.

@@ -81,7 +81,10 @@ targetBody quantity state filled time =
 
 newReplacement :: ByteString -> ByteString -> ByteString -> ByteString
 newReplacement state fill hours =
-  replyOrder replacement "fixture-replace" "4" "15.0" state fill time1 hours [("replaces", uuid old)]
+  replyOrder replacement "fixture-replace" "4" "15.0" state fill eventTime hours [("replaces", uuid old)]
+  where
+    -- A later REST transition must not share the new acknowledgement time.
+    eventTime = if state == "new" then time1 else time2
 
 oldReplacement :: ByteString -> ByteString
 oldReplacement hours =
