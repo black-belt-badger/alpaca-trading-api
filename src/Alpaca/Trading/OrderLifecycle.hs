@@ -7,7 +7,7 @@ module Alpaca.Trading.OrderLifecycle
   , submissionEvidence, submissionDenied
   , TrackedOrder, trackOrder, trackedId, trackedObservation
   , Replacement, prepareReplacement, replacementBody, replacementOriginal
-  , replacementId, confirmReplacement, replacementLookup, recoverReplacement
+  , replacementId, confirmReplacement, replacementLookup, recoverReplacement, replacementReadSettlement
   , cancelEligible, cancellationEvidence, cancellationResult
   , Evidence, decodeEvidence, evidenceOrder, predecessor, successor
   , matchingOrder, observation, refusalEvidence, validFixtureId, validOrderId, orderCost
@@ -507,6 +507,26 @@ settlePair change@(Replacement original@(TrackedOrder buy _ _ _ _) _) receipt ol
   let Times created submitted _ ended = timeline new
       priorTime = orderTime (trackedObservation original)
   guard (all (>= priorTime) (catMaybes [created,submitted,ended]))
+  resolvePair (Just original) proposed old next new
+
+-- | Verify just the two REST bodies against a journaled original buy
+-- and price-change intent. For coordinators that check their own snapshot
+-- versions and fill floors. No admission, dispatch or receipt inference.
+replacementReadSettlement :: DayLimitBuy -> Intent -> ByteString -> ByteString -> Maybe Settlement
+replacementReadSettlement buy@(DayLimitBuy clientId terms _) (ReplaceLimitPrice fresh uid price) before after = do
+  guard (validUUID uid && clientId /= fresh && price /= cents terms)
+  updated <- either (const Nothing) Just (prepareDayLimitBuy (SubmitLimit fresh terms{cents = price}))
+  (old,next) <- inspectOrder buy (== Nothing) before
+  guard (trackedId old == T.toLower uid)
+  (new,link) <- inspectOrder updated (== Just (trackedId old)) after
+  guard (trackedId old /= trackedId new && link == Nothing)
+  (settled,_,_) <- resolvePair Nothing Nothing old next new
+  pure settled
+replacementReadSettlement _ _ _ _ = Nothing
+
+resolvePair :: Maybe TrackedOrder -> Maybe TrackedOrder -> TrackedOrder -> Maybe Text -> TrackedOrder
+            -> Maybe (Settlement, TrackedOrder, TrackedOrder)
+resolvePair original proposed old next new = do
   -- If an event time is missing, use the snapshot that first established
   -- that state. Do not shift the bound forward on a later repeat GET.
   let effectiveAt orderView = fromMaybe (orderTime (trackedObservation orderView)) (terminalTime orderView)
@@ -521,7 +541,7 @@ settlePair change@(Replacement original@(TrackedOrder buy _ _ _ _) _) receipt ol
       raceOrdered = case (terminalTime old,terminalTime new) of
         (Just fill,Just failure) -> fill < failure
         _ -> False
-  ident <- mergeIdentity (original:old:new:catMaybes [proposed])
+  ident <- mergeIdentity (old:new:catMaybes [original,proposed])
   let a = trackedObservation old
       b = trackedObservation new
       oldId = trackedId old

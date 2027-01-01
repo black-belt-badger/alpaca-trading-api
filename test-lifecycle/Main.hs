@@ -170,6 +170,10 @@ replaceCases root = do
     [ ("05-replace", goodReplace, oldReplacement "false", ReplacementObserved old replacement, 6000, 0)
     , ("06-rejected-full", rejectedBytes, filledBytes,
         ReplacementRejected old replacement, 4000, 4)
+    , ("06-rejected-unordered", newReplacement "rejected" "0" "false", filledBytes,
+        Unresolved, 10000, 4)
+    , ("06-rejected-reversed", replaceBytes time2 time0 rejectedBytes, filledBytes,
+        Unresolved, 10000, 4)
     , ("06-rejected-partial", rejectedBytes, targetBody "4" "partially_filled" "3" time1,
         ReplacementRejected old replacement, 4000, 3)
     , ("replace-successor-partial", newReplacement "partially_filled" "2" "false", oldReplacement "false",

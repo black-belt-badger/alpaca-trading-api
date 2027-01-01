@@ -374,7 +374,7 @@ gapFrame coordinator uid = ignore $ transaction coordinator (\l -> (gap (T.toLow
 data Lookup = ById Key | ByClient Key
 data ReadSpec = ReadSpec Lookup Key Terms
 data Ticket = Ticket ReadSpec Tick Ledger
-data Candidate = Candidate Ticket Key Stable
+data Candidate = Candidate Ticket Key Stable ByteString
 
 reconcile :: Coordinator -> Maybe ReadPermit -> Text -> (Boundary -> IO ()) -> IO Settlement
 reconcile coordinator@(Coordinator _ identity _ reader) supplied key pause =
@@ -485,11 +485,11 @@ readOne coordinator@(Coordinator (Run _ peer) _ _ _) key pause spec@(ReadSpec lo
               transaction coordinator $ \l ->
                 let (finished, reply) = complete began deadline answer l
                     stamp = lookupStamp ticket
-                    proof raw = do
+                    proof bytes raw = do
                       uid <- matchingOrder cid t raw
                       guard (readCurrent ticket uid finished)
                       view <- stableProof uid t raw (clock finished) finished
-                      pure (Candidate ticket uid view)
+                      pure (Candidate ticket uid view bytes)
                     matchesIdentity raw =
                       let value = evidenceOrder raw
                       in clientOrderId value == Just cid && case lookupKey of
@@ -514,7 +514,7 @@ readOne coordinator@(Coordinator (Run _ peer) _ _ _) key pause spec@(ReadSpec lo
                         raw = decodeEvidence bytes
                         mismatch = identityCurrent && maybe False (not . matchesIdentity) raw
                         updated = finished { integrityStop = quota || malformed || mismatch || integrityStop finished }
-                    in case raw >>= proof of
+                    in case raw >>= proof bytes of
                       Just valid | not mismatch -> consumeRead (Just valid) updated
                       _ | not mismatch, maybe False superseded raw -> consumeRead Nothing updated
                         | otherwise -> noEvidence updated
@@ -545,12 +545,12 @@ readCurrent (Ticket (ReadSpec lookupKey cid _) _ before) uid l =
 -- Stable corrections may match the high-water timestamp. The generation
 -- and both replacement tickets must still be current at commit.
 current :: Candidate -> Ledger -> Bool
-current (Candidate ticket uid proof) l = readCurrent ticket uid l
+current (Candidate ticket uid proof _) l = readCurrent ticket uid l
   && maybe True (<= orderTime (stableView proof)) (watermark uid l)
 
 applySingle :: Key -> Maybe Candidate -> Ledger -> Ledger
 applySingle _ Nothing l = l
-applySingle key (Just candidate@(Candidate _ uid proof)) l
+applySingle key (Just candidate@(Candidate _ uid proof _)) l
   | not (current candidate l) = l
   | kind (intent op) == Submit = case lookupEntry uid l of
       _ | not (unusedOrBound key uid l) -> l { integrityStop = True }
@@ -606,7 +606,7 @@ hasSuccessor op proof = maybe False (\uid -> replacedBy proof == Just uid) (disc
 -- terminal. Keep both orders charged and locked until pair settlement.
 observeSuccessor :: Key -> Maybe Candidate -> Ledger -> (Ledger, Maybe Candidate)
 observeSuccessor _ Nothing l = (l, Nothing)
-observeSuccessor key (Just candidate@(Candidate (Ticket spec deadline _) uid proof)) l
+observeSuccessor key (Just candidate@(Candidate (Ticket spec deadline _) uid proof bytes)) l
   | not (current candidate l) = (l, Nothing)
   | original op /= Just uid, unusedOrBound key uid l
   , replaces proof == original op, replacedBy proof == Nothing
@@ -616,18 +616,18 @@ observeSuccessor key (Just candidate@(Candidate (Ticket spec deadline _) uid pro
       let updated = confirm Nothing uid proof False (install key uid l)
           -- Refresh the ticket for our own generation change. Any later
           -- invalidation still disqualifies this snapshot at pair commit.
-          saved = Candidate (Ticket spec deadline updated) uid proof
+          saved = Candidate (Ticket spec deadline updated) uid proof bytes
       in (updated, Just saved)
   | otherwise = (l, Just candidate)
   where op = lookupOp key l
 
 applyPair :: Key -> Maybe Candidate -> Maybe Candidate -> Ledger -> Ledger
 applyPair key next old l
-  | Just a@(Candidate _ uid _) <- next, current a l
+  | Just a@(Candidate _ uid _ _) <- next, current a l
   , not (unusedOrBound key uid l) || original op == Just uid =
       (preserveOriginal l) { integrityStop = True }
   | otherwise = case (next, old) of
-    (Just a@(Candidate _ newUid newProof), Just b@(Candidate _ oldUid oldProof))
+    (Just a@(Candidate _ newUid newProof newBytes), Just b@(Candidate _ oldUid oldProof oldBytes))
       | current a l, current b l, newUid /= oldUid
       , original op == Just oldUid
       , Just originalEntry <- lookupEntry oldUid l
@@ -636,11 +636,12 @@ applyPair key next old l
       , replaces newProof == Just oldUid, replacedBy newProof == Nothing ->
         let newStatus = observedStatus (stableView newProof)
             oldStatus = observedStatus (stableView oldProof)
-            success = oldStatus == Replaced && replacedBy oldProof == Just newUid
-              && cumulativeFill (stableView oldProof) == 0
-              && newStatus `elem` [New, PartiallyFilled, Filled, Canceled, Expired]
-            failure = newStatus == Rejected && replacedBy oldProof == Nothing
-              && oldStatus `elem` [New, PartiallyFilled, Filled, Canceled, Expired]
+            decision = do
+              buy <- either (const Nothing) Just (prepareDayLimitBuy
+                (SubmitLimit (client originalEntry) (terms originalEntry)))
+              replacementReadSettlement buy (intent op) oldBytes newBytes
+            success = decision == Just (ReplacementObserved oldUid newUid)
+            failure = decision == Just (ReplacementRejected oldUid newUid)
             closing resolution' closeOriginal =
               let confirmOriginal = if success
                     then confirmWithSubmitSettlement (Just key) oldUid oldProof closeOriginal resolution'
@@ -656,7 +657,7 @@ applyPair key next old l
   where
     op = lookupOp key l
     preserveOriginal state = case old of
-      Just candidate@(Candidate _ uid proof) | current candidate l ->
+      Just candidate@(Candidate _ uid proof _) | current candidate l ->
         case lookupEntry uid l of
           Just entry | compatible entry proof, eligibleOriginal proof ->
             confirm Nothing uid proof False state
