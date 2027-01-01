@@ -513,12 +513,12 @@ settlePair change@(Replacement original@(TrackedOrder buy _ _ _ _) _) receipt ol
 -- and price-change intent. For coordinators that check their own snapshot
 -- versions and fill floors. No admission, dispatch or receipt inference.
 replacementReadSettlement :: DayLimitBuy -> Intent -> ByteString -> ByteString -> Maybe Settlement
-replacementReadSettlement buy@(DayLimitBuy clientId terms _) (ReplaceLimitPrice fresh uid price) before after = do
+replacementReadSettlement buy@(DayLimitBuy clientId terms _) (ReplaceLimitPrice fresh uid price) beforeBytes afterBytes = do
   guard (validUUID uid && clientId /= fresh && price /= cents terms)
   updated <- either (const Nothing) Just (prepareDayLimitBuy (SubmitLimit fresh terms{cents = price}))
-  (old,next) <- inspectOrder buy (== Nothing) before
+  (old,next) <- inspectOrder buy (== Nothing) beforeBytes
   guard (trackedId old == T.toLower uid)
-  (new,link) <- inspectOrder updated (== Just (trackedId old)) after
+  (new,link) <- inspectOrder updated (== Just (trackedId old)) afterBytes
   guard (trackedId old /= trackedId new && link == Nothing)
   (settled,_,_) <- resolvePair Nothing Nothing old next new
   pure settled

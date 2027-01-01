@@ -1552,13 +1552,14 @@ reviewRegressions root = do
         replyOrder old "fixture-submit" "4" "10" state filled at "false" lineage
       baseline = originalAt "new" "0" time1 []
       linked child fill = originalAt "replaced" fill time2 [("replaced_by", uuid child)]
+      laterSuccessor = replaceBytes time1 time2 goodReplace
       expectedPair = ReplacementObserved old replacement
   forM_
     [ ("working", originalAt "partially_filled" "2" time2 [], Lost, OrderConfirmed PartiallyFilled 2, Unresolved, 2, 10000, False)
     , ("pending", originalAt "pending_replace" "2" time2 [], Lost, Unresolved, Unresolved, 2, 10000, False)
     , ("linked", linked replacement "1", Lost, Unresolved, Unresolved, 1, 10000, False)
-    , ("settled", linked replacement "0", Complete 200 goodReplace, expectedPair, expectedPair, 0, 6000, False)
-    , ("settled-lost-submit", linked replacement "0", Complete 200 goodReplace, expectedPair, expectedPair, 0, 6000, True)
+    , ("settled", linked replacement "0", Complete 200 laterSuccessor, expectedPair, expectedPair, 0, 6000, False)
+    , ("settled-lost-submit", linked replacement "0", Complete 200 laterSuccessor, expectedPair, expectedPair, 0, 6000, True)
     , ("stale", originalAt "partially_filled" "2" time0 [], Lost, OrderConfirmed New 0, Unresolved, 0, 10000, False)
     , ("foreign", linked submitted "1", Lost, Unresolved, Unresolved, 0, 10000, False)
     ] $ \(label, predecessorReply, successorReply, submitResolution, pairResolution, floor', charge, lostSubmit) -> do
@@ -1566,7 +1567,7 @@ reviewRegressions root = do
           initialReceipt = if lostSubmit then OutcomeUnknown else originalAck
           initialReply = if lostSubmit then Lost else Complete 200 baseline
       scenario root ("replacement-updates-bound-submit-" ++ label) []
-        [Expect post4 0 initialReply, ok initialRead baseline, ok patch goodReplace,
+        [Expect post4 0 initialReply, ok initialRead baseline, ok patch laterSuccessor,
          Expect getReplacement 0 successorReply, ok getOld predecessorReply] (1,1,0,3) $ \r p -> do
           let checkPair c = do
                 checkResult c originalSubmit initialReceipt submitResolution
