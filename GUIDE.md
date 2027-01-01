@@ -520,14 +520,12 @@ leaves the original's observed fills intact, including partial fills.
 If the PATCH reply was lost, use `replacementLookup` for the reserved
 successor ID and `recoverReplacement` with the two REST bodies. No
 receipt is inferred and the PATCH must not be repeated. Missing, stale, mismatched
-or contradictory evidence cannot confirm a pair. When terminal timestamps
-are unavailable, confirmation of replacement or a full-fill race
-conservatively requires ordered snapshots. A still-open original can
-continue to fill after rejection. Its later partial fills are retained.
-If the original fills in full after rejection, both snapshots are returned
-with `Unresolved`. The fill cannot explain the earlier rejection. After a lost PATCH,
-full-fill race recovery requires explicit fill and rejection times.
-Repeated snapshots without those times cannot establish the sequence.
+or contradictory evidence cannot confirm a pair. Replacement
+confirmation requires compatible observation times. The original can
+continue to fill after rejection. A full-fill race requires explicit
+`filled_at` before `failed_at`, with or without a PATCH receipt. Otherwise
+both snapshots are retained with `Unresolved`. A later update time
+alone cannot establish which event happened first.
 A price change preserves the day expiration across both order UUIDs.
 A later repeat observation cannot override an earlier conflicting one.
 

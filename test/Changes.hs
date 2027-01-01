@@ -60,7 +60,8 @@ changeTests = do
     (alter (encodeUtf8 oldId) (encodeUtf8 newId) ack)))
   (result,_,child) <- require "pair" (confirm old new)
   check "effective" (result == ReplacementObserved oldId newId && trackedId child == newId)
-  (race,prior,_) <- require "race" (confirm lost rejected)
+  let event key sec bytes = B.init bytes <> ",\"" <> key <> "\":\"2026-01-02T03:04:" <> sec <> "Z\"}"
+  (race,prior,_) <- require "race" (confirm (event "filled_at" "03" lost) (event "failed_at" "04" rejected))
   check "fill wins" (race == ReplacementRejected oldId newId && cumulativeFill (trackedObservation prior) == 10)
   forM_ [(old,ack),(old,rejected),(lost,new),(original,new),(old,B.init new),
          (alter (encodeUtf8 newId) (encodeUtf8 oldId) old,new),
@@ -127,7 +128,10 @@ changeTests = do
   check "ordered cancellation" (not (isNothing (cancellationEvidence pending (at "canceled_at" "04" canceled))))
   let lateFill = snapshot False "filled" "10" "05"
       lateReplace = snapshot False "replaced" "0" "05"
-  forM_ [confirm (at "filled_at" "03" lost) (at "failed_at" "02" rejected),
+  forM_ [confirm lateFill (snapshot True "rejected" "0" "06"),
+         confirm (at "filled_at" "03" lost) (at "failed_at" "03" rejected),
+         recoverReplacement change (at "filled_at" "03" lost) (at "failed_at" "03" rejected),
+         confirm (at "filled_at" "03" lost) (at "failed_at" "02" rejected),
          confirm (at "filled_at" "05" lateFill) rejected,confirm lateFill rejected,
          recoverReplacement change lateFill rejected,
          recoverReplacement change lateFill (snapshot True "rejected" "0" "06"),

@@ -516,11 +516,11 @@ settlePair change@(Replacement original@(TrackedOrder buy _ _ _ _) _) receipt ol
   -- A rejected successor leaves the original able to trade. Preserve a
   -- later full fill without asserting that it caused the rejection.
       ordered = all (effectiveAt old <=) candidateBounds
-      -- A fresh recovery call has no history of earlier rejected GETs.
-      -- A later updated_at alone cannot establish the cause of rejection.
-      raceOrdered = ordered && case receipt of
-        Just _ -> True
-        Nothing -> terminalTime old /= Nothing && terminalTime new /= Nothing
+      -- An updated_at value bounds an observation, not the order of
+      -- a fill and a rejection. Require both event times in either path.
+      raceOrdered = case (terminalTime old,terminalTime new) of
+        (Just fill,Just failure) -> fill < failure
+        _ -> False
   ident <- mergeIdentity (original:old:new:catMaybes [proposed])
   let a = trackedObservation old
       b = trackedObservation new
