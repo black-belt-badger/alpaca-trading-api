@@ -3,6 +3,7 @@
 module Main (main) where
 
 import Control.Monad (forM, forM_, unless, when)
+import Data.Aeson (Value, encode, object, (.=))
 import qualified Data.ByteString as Bytes
 import qualified Data.ByteString.Lazy as Lazy
 import Data.Char (isAlphaNum)
@@ -28,13 +29,31 @@ main = do
   setLocaleEncoding utf8
   args <- getArgs
   case args of
+    ["--coverage-policy"] -> Lazy.putStr (encode coveragePolicy <> "\n")
     [checker, out, cabalDocs, stackDocs] -> do
       mapM_ (checkDocs checker out) [cabalDocs, stackDocs]
       checkGuide out (cabalDocs </> "GUIDE.md")
-    _ -> die "Usage: Documentation.hs HADDOCK_BUNDLES OUTPUT CABAL_DOCS STACK_DOCS"
+    _ -> die "Usage: Documentation.hs --coverage-policy | HADDOCK_BUNDLES OUTPUT CABAL_DOCS STACK_DOCS"
 
 publicModules :: [Text.Text]
 publicModules = ["Account", "Assets", "Clock", "Decimal", "OrderLifecycle", "Orders", "Positions", "Read", "TradeUpdates"]
+
+coveragePolicy :: Value
+coveragePolicy = object
+  [ "pairedPrefix" .= ("alpaca-trading-" :: Text.Text)
+  , "packages" .= [object
+      [ "name" .= ("alpaca-trading-api" :: Text.Text)
+      , "publicModules" .= map ("Alpaca.Trading." <>) publicModules
+      , "pathsPage" .= ("" :: Text.Text)
+      , "privateLink" .= object
+          [ "file" .= ("" :: Text.Text), "page" .= ("" :: Text.Text)
+          , "requiredLink" .= ("" :: Text.Text), "oldTarget" .= ("" :: Text.Text)
+          ]
+      , "crossLinks" .= ([] :: [Value])
+      ]]
+  , "requiredAssets" .= ([] :: [Text.Text])
+  , "baseMethods" .= object []
+  ]
 
 checkDocs :: FilePath -> FilePath -> FilePath -> IO ()
 checkDocs checker out root = do
