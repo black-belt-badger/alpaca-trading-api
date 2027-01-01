@@ -159,7 +159,6 @@ replaceBytes from to raw =
 replaceCases :: FilePath -> IO ()
 replaceCases root = do
   let (originalClient,originalTerms,initialBytes) = seed4
-      later = replaceBytes time1 time2
       rejectedBytes = replyOrder replacement "fixture-replace" "4" "15.0" "rejected" "0" time2 "false"
         [("replaces",uuid old),("failed_at",quote time2)]
       filledBytes = replyOrder old "fixture-original" "4" "10.00" "filled" "4" time1 "false"
@@ -173,7 +172,7 @@ replaceCases root = do
         ReplacementRejected old replacement, 4000, 4)
     , ("06-rejected-partial", rejectedBytes, targetBody "4" "partially_filled" "3" time1,
         ReplacementRejected old replacement, 4000, 3)
-    , ("replace-successor-partial", later (newReplacement "partially_filled" "2" "false"), oldReplacement "false",
+    , ("replace-successor-partial", newReplacement "partially_filled" "2" "false", oldReplacement "false",
         ReplacementObserved old replacement, 6000, 0)
     , ("replace-predecessor-fill-conflict", goodReplace,
         replaceBytes "\"filled_qty\":\"0\"" "\"filled_qty\":\"1\""
@@ -1285,6 +1284,14 @@ reviewRegressions root = do
       scenario root ("replacement-linked-terminal-successor-" ++ B.unpack state) [seed4]
         [ok patch goodReplace, ok getReplacement (newReplacement state filled "false"),
          ok getOld (oldReplacement "false")] (0,1,0,2) $ \r p -> do
+          let (initialClient,terms0,bytes0) = seed4
+          initialBuy <- either (fail . show) pure (prepareDayLimitBuy (SubmitLimit initialClient terms0))
+          initialOrder <- maybe (fail "terminal seed") pure (trackOrder initialBuy old bytes0)
+          change <- either (fail . show) pure (prepareReplacement initialOrder "fixture-replace" 1500)
+          (publicResult,_,publicChild) <- maybe (fail "terminal public pair") pure
+            (confirmReplacement change goodReplace (oldReplacement "false") (newReplacement state filled "false"))
+          expect "public terminal settlement" (ReplacementObserved old replacement) (pure publicResult)
+          expect "public terminal fill" floor' (pure (cumulativeFill (trackedObservation publicChild)))
           let settled = ReplacementObserved old replacement
               checkSettled c = do
                 checkResult c reprice replaceAck settled
