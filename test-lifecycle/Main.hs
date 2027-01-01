@@ -158,13 +158,22 @@ replaceBytes from to raw =
 
 replaceCases :: FilePath -> IO ()
 replaceCases root = do
+  let (originalClient,originalTerms,initialBytes) = seed4
+      later = replaceBytes time1 time2
+      rejectedBytes = replyOrder replacement "fixture-replace" "4" "15.0" "rejected" "0" time2 "false"
+        [("replaces",uuid old),("failed_at",quote time2)]
+      filledBytes = replyOrder old "fixture-original" "4" "10.00" "filled" "4" time1 "false"
+        [("filled_at",quote time1)]
+  initialBuy <- either (fail . show) pure (prepareDayLimitBuy (SubmitLimit originalClient originalTerms))
+  initialOrder <- maybe (fail "initial order") pure (trackOrder initialBuy old initialBytes)
+  priceChange <- either (fail . show) pure (prepareReplacement initialOrder "fixture-replace" 1500)
   forM_
     [ ("05-replace", goodReplace, oldReplacement "false", ReplacementObserved old replacement, 6000, 0)
-    , ("06-rejected-full", newReplacement "rejected" "0" "false", targetBody "4" "filled" "4" time1,
+    , ("06-rejected-full", rejectedBytes, filledBytes,
         ReplacementRejected old replacement, 4000, 4)
-    , ("06-rejected-partial", newReplacement "rejected" "0" "false", targetBody "4" "partially_filled" "3" time1,
+    , ("06-rejected-partial", rejectedBytes, targetBody "4" "partially_filled" "3" time1,
         ReplacementRejected old replacement, 4000, 3)
-    , ("replace-successor-partial", newReplacement "partially_filled" "2" "false", oldReplacement "false",
+    , ("replace-successor-partial", later (newReplacement "partially_filled" "2" "false"), oldReplacement "false",
         ReplacementObserved old replacement, 6000, 0)
     , ("replace-predecessor-fill-conflict", goodReplace,
         replaceBytes "\"filled_qty\":\"0\"" "\"filled_qty\":\"1\""
@@ -176,6 +185,13 @@ replaceCases root = do
       scenario root label [seed4] [ok patch goodReplace, ok getReplacement successorBody, ok getOld predecessorBody]
         (0,1,0,2) $ \r _ -> withRun r $ \c -> do
           allow <- writable c
+          -- Exercise the same wire evidence in the public API and the
+          -- restartable simulator, independently of the simulator's ledger.
+          case confirmReplacement priceChange goodReplace predecessorBody successorBody of
+            Nothing -> expect "public unresolved pair" Unresolved (pure settled)
+            Just (decision,observedOld,_) -> do
+              expect "public pair" settled (pure decision)
+              expect "public fills" floor' (pure (cumulativeFill (trackedObservation observedOld)))
           expect "replace receipt" (Recorded replaceAck) (writeOp c allow reprice)
           checkResult c reprice replaceAck Unresolved
           checkHold c 10000
