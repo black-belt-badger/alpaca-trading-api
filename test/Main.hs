@@ -5,6 +5,7 @@ import Control.Monad (forM_, unless)
 import Data.Aeson (Key, Value(..), object, encode, (.=))
 import GHC.Exts (fromList)
 import qualified Data.ByteString as B
+import qualified Data.ByteString.Char8 as Char8
 import qualified Data.ByteString.Lazy as L
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -131,6 +132,62 @@ clockCases = do
         ,"2032-02-29T24:00:00Z","2032-02-29T23:60:00Z","2032-02-29T00:00:61Z"
         ,"2032-02-29T00:00:00.Z","2032-02-29T00:00:00.1234567890123Z","2032-02-29T00:00:00Z "] $
     \t -> bad clock (object (("timestamp",String t):rest))
+
+marketClockCases :: IO ()
+marketClockCases = do
+  req <- build (marketClocks ["NYSE","LSE"] Nothing)
+  observed <- build (clockTimestamp "2032-11-26T12:59:00-05:00")
+  nextSession <- build (clockTimestamp "2032-11-29T09:30:00-05:00")
+  earlyClose <- build (clockTimestamp "2032-11-26T13:00:00-05:00")
+  let venue code label zone = ["acronym" .= String code, "name" .= String label, "timezone" .= String zone]
+      ny = venue "NYSE" "Synthetic US venue" "America/New_York"
+      uk = venue "LSE" "Synthetic UK venue" "Europe/London"
+      close = String "2032-11-26T13:00:00-05:00"
+      open = String "2032-11-29T09:30:00-05:00"
+      observation = String "2032-11-26T12:59:00-05:00"
+      row m phase = ["market" .= object m, "timestamp" .= observation, "is_market_day" .= True
+                    ,"phase" .= String phase, "phase_until" .= close
+                    ,"next_market_open" .= open, "next_market_close" .= close]
+      envelope xs = object ["clocks" .= xs]
+      expected m phase = MarketClock m observed True nextSession earlyClose phase earlyClose
+      routing = ["mic" .= String "XNYS", "bic" .= String "DEMOUS33XXX"]
+      first = row (ny ++ routing) "core"
+      checkMarket m = envelope [object (replace "market" (object m) first)]
+      one o = envelope [o]
+  success req (envelope ([] :: [Value])) []
+  success req (envelope [object first, object (row uk "future-phase")])
+    [expected (Market "NYSE" "Synthetic US venue" "America/New_York" (Just "XNYS") (Just "DEMOUS33XXX")) (Known "core")
+    ,expected (Market "LSE" "Synthetic UK venue" "Europe/London" Nothing Nothing) (Unknown "future-phase")]
+  forM_ ["closed","overnight","pre","core","lunch","post"] $ \phase ->
+    success req (envelope [object (row uk phase)])
+      [expected (Market "LSE" "Synthetic UK venue" "Europe/London" Nothing Nothing) (Known phase)]
+  fields (accepts req . one) (bad req . one) first [] []
+  forM_ [("mic",String "NY"),("mic",String "nyse"),("bic",String "INVALID"),("mic",Null),("bic",Null)] $
+    \(k,v) -> bad req (checkMarket (replace k v ny))
+  forM_ ny $ \(key,_) -> bad req (checkMarket (filter ((/=key) . fst) ny))
+  bad req (object [])
+  bad req (object ["clocks" .= Null])
+  bad req (arrayOf [object first])
+  bad req (envelope [object first, object (replace "phase_until" (String "tomorrow") first)])
+  forM_ ["2017-01-01T00:59:60+01:00", "2032-11-26T12:59:00.12345678901239-05:00"] $ \raw -> do
+    _ <- build (marketClocks ["LSE"] (Just raw))
+    case decodeResponse req 200 [] (bytes (one (object (replace "timestamp" (String raw) first)))) of
+      Success _ [c] -> assert "lossless clock timestamp" (clockTimestampText (clockTime c) == raw)
+      _ -> fail "valid RFC 3339 clock rejected"
+  forM_ ["2016-01-31T23:59:60Z","2016-02-01T00:59:60+01:00","2032-11-26T23:59:60Z","2032-11-30T12:59:60Z","2032-11-26T12:59:00.1.2Z"] $ \raw -> do
+    assert "invalid clock query time" (either (== InvalidTime) (const False) (marketClocks [] (Just raw)))
+    bad req (one (object (replace "timestamp" (String raw) first)))
+  let ambiguous raw = case decodeResponse req 200 [] raw of
+        Failure 200 MalformedSuccess _ -> pure ()
+        _ -> fail "ambiguous clock JSON"
+  ambiguous "{\"clocks\":[],\"clocks\":[null]}"
+  ambiguous "{\"clocks\":[null],\"clocks\":[]}"
+  ambiguous "{\"extra\":{\"a\":1,\"a\":2},\"clocks\":[]}"
+  let deepMetadata content = "{\"clocks\":[],\"extra\":" <> Char8.replicate 24 '[' <> content <> Char8.replicate 24 ']' <> "}"
+  assert "deep extension allowed" (decodeResponse req 200 [] (deepMetadata "null") == Success emptyRates [])
+  ambiguous (deepMetadata "{\"a\":1,\"a\":2}")
+
+  statuses req
 
 replace :: Key -> Value -> Fields -> Fields
 replace k v xs = (k,v) : filter ((/= k) . fst) xs
@@ -300,6 +357,7 @@ main = do
   requests
   accountCases
   clockCases
+  marketClockCases
   assetCases
   positionCases
   orderCases
