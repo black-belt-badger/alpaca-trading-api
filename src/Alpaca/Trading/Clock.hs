@@ -9,7 +9,7 @@ import Data.Foldable (traverse_)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Alpaca.Trading.Read (Token, Validation(..))
-import Data.Time (UTCTime(..), addDays, toGregorian, timeToTimeOfDay, TimeOfDay(..))
+import Data.Time (UTCTime(..), Day, toModifiedJulianDay, timeToTimeOfDay, TimeOfDay(..))
 import Alpaca.Trading.Internal
 import Alpaca.Trading.Wire
 
@@ -40,13 +40,16 @@ data Market = Market -- ^ Market metadata supplied with a clock.
 
 -- | An RFC 3339 clock timestamp. Equality compares wire spellings.
 -- The original offset, leap-second spelling and fractional digits survive.
-newtype ClockTimestamp = ClockTimestamp
-  { clockTimestampText :: Text -- ^ Exact validated timestamp as returned or supplied.
-  } deriving Eq
+newtype ClockTimestamp = ClockTimestamp Text deriving Eq
+
+-- | Exact validated timestamp as returned or supplied.
+clockTimestampText :: ClockTimestamp -> Text
+clockTimestampText (ClockTimestamp raw) = raw
 
 -- | Validate an explicitly zoned instant. Leap seconds must fall in the
--- last UTC minute of a month. This checks placement without a leap-second
--- announcement table. Any number of fractional digits is accepted.
+-- last UTC minute of an announced positive leap-second day in the pinned
+-- IANA table. Later insertions need a table update. Any number of
+-- fractional digits is accepted.
 clockTimestamp :: Text -> Either Validation ClockTimestamp
 clockTimestamp raw = do
   let (whole, suffix) = T.splitAt 19 raw
@@ -68,8 +71,16 @@ clockTimestamp raw = do
   where
     leapMinute (UTCTime day dt) =
       let TimeOfDay h m _ = timeToTimeOfDay dt
-          (_, _, tomorrow) = toGregorian (addDays 1 day)
-      in h == 23 && m == 59 && tomorrow == 1
+      in h == 23 && m == 59 && positiveLeapDay day
+
+-- Positive leap-second dates in Modified Julian Days, from the IANA
+-- tzdb leapseconds file updated 2026-07-06. See FIXTURES.md for the source.
+positiveLeapDay :: Day -> Bool
+positiveLeapDay day = toModifiedJulianDay day `elem`
+  [ 41498, 41682, 42047, 42412, 42777, 43143, 43508
+  , 43873, 44238, 44785, 45150, 45515, 46246, 47160
+  , 47891, 48256, 48803, 49168, 49533, 50082, 50629
+  , 51178, 53735, 54831, 56108, 57203, 57753 ]
 
 -- | Clock for one market. All four timestamps retain their wire precision.
 data MarketClock = MarketClock -- ^ One observation from the ordered clocks array.

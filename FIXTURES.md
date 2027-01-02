@@ -52,21 +52,22 @@ to check local guide links. Prepare the locked tools as described in the
 
 The post-release cursor regression adds an invented invalid time bound.
 The v3 clock cases use invented venue metadata, session dates and a shortened session.
+Positive leap-second dates are taken from the [IANA tzdb leap-second list](https://data.iana.org/time-zones/tzdb/leapseconds), updated 6 July 2026. Convert its positive UTC insertion dates to Modified Julian Days.
 Wire field names and formats follow the [clock specification](https://docs.alpaca.markets/us/reference/clock-1).
 
 
 ```
 099f013904c29273e3968ba5787b370d7b10e868656195e1a7f44282248710d8  .python-guard.jsonl
 869641b75151f65da17f658ab55398c27eb8d637705143f5240f77516b39c3db  CHANGELOG.md
-488141c82075bdc63826e37f53d14d37ad9b95de5e7bc61ce3645528ea0d13be  GUIDE.md
+9014d77dbf42a90f38ddfc5c344536a35331ef3364810af8c9053592131e6ee1  GUIDE.md
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  LICENSE
 b98acd4ade9825cf85ddaebca40b9238ed345444995a985fac6e09d164dcd122  README.md
-dbc39cb8094dc00341516f22e740ade61256e610189009344cffcef31064187c  alpaca-trading-api.cabal
+f362dc3b8baca2916a4a58a8e61dc46192d6f99451d3d4c47acd1ed17d80a499  alpaca-trading-api.cabal
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  examples/offline-consumer/LICENSE
 05b671ca24664f35918536fd45f95eafe1e85dab82f4ff4d420ef8bb573c5e46  examples/offline-consumer/app/Main.hs
 eea73f97aeab1853189fcaf68063bcfd0ffb2bf7fb431cb709adf48e22668ce5  examples/offline-consumer/offline-consumer.cabal
 88e60dcccc2549ba4c871013624b3bc02c6044c13fca8686ca976e1a1799b0eb  examples/offline-consumer/package.yaml
-32030bd728e2f287cd3017dc9424224924ed4c8f56635ae356fd5f84f0e7958a  package.yaml
+66e766ace207234065134ff44a9e4391805f36c24b0e619237a911378d614986  package.yaml
 b8c76fbe03b2a9318c796dacc9085e22136c36e4569ee2b73bf2e2009dc13b2d  scripts/Documentation.hs
 789e2a3843ac5291b7d5fec7aec9c071dc27d11cbbd96af8bbbc7d7d7c63a920  scripts/InstallPlan.hs
 a530684a21b42679a4f9aec0fa0a27fa891838220cd2380b3c9d4ace4c7339c7  scripts/Inventory.hs
@@ -77,7 +78,7 @@ f9a65f95b625a58cb2c772c93cf8ebc8ed92b2e8da0d3f70eec230df72479a8f  scripts/probes
 6f6e2d1bee611ea6b06fe85107d6b5b797e2884409cf233a7fbf522949e4b6bf  scripts/verify.sh
 4d8debf92d7b7d06f7b15132dbf87d3ea849c2323487d880c5669bb6f9ccb3c2  src/Alpaca/Trading/Account.hs
 3484d0e819b92ddd7b323025730ca9bfdb372b930b1e7cf7da3b81066fb7662a  src/Alpaca/Trading/Assets.hs
-26e5c836a521a0c882078f0340c4bad90a94d71ced415b80d66ccdda6a4da42c  src/Alpaca/Trading/Clock.hs
+c693934ca061daab246dc005d60f6d5ef0105d856aba033cd0273aaa2437f572  src/Alpaca/Trading/Clock.hs
 e7a7559e4ce1df56d7a5dbe8e0b3a712f8d7bbe130e8ca423f522f321a6aa0aa  src/Alpaca/Trading/Decimal.hs
 5b024bb89d3ecdf1c703370c179d7d5daeaa3cc7c45daa8af5ed9f3fc77a5a65  src/Alpaca/Trading/Internal.hs
 b1ff411d4317721a32e2547f51ca9b3f40087a9f889da4eaa1fbf53318000510  src/Alpaca/Trading/OrderLifecycle.hs
@@ -98,7 +99,7 @@ a9a1668cb5a553b20f97cbc14a654ae7015d2ea36feaac7a3edf528f11dcebf0  stack.yaml
 2240ce28d14c87f42912ac37b1f15940a07d10c6e5e2e476dee4bef556c701d3  test-lifecycle/Main.hs
 7aa4ef9c6a1384ab794b96b0fea1982aca448f0495c7b8eaaea4bc6e1eafea16  test-lifecycle/Peer.hs
 a1ceeb6af09d97cebfc19c955c5af3f8e50ecd9e66d2083e0a76ab407bf6b750  test/Changes.hs
-56007cf0397a5d11b0fd90e3494eb15879b0e2346fef00ac9af9c32bd6c50c05  test/Main.hs
+16ec0e63444acadb85e40315dbab5ab969d20af426e2f172a4d9cfe8b801ff33  test/Main.hs
 8c1a27ae3559f87aec69629daa52b976ce2d1a26c7419fcbeebfdc55d6fa8440  test/Requests.hs
 4101f4fcf383348f51cf9c9d664c8941211c8038abc419f56a432f70b4058c6d  test/Submission.hs
 cd0b210e94b36fbcf3be1824f648e3d934b7da514b2dafda428d74080fa6e602  test/TradeUpdates.hs

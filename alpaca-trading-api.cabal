@@ -7,7 +7,7 @@ cabal-version: 2.2
 name:           alpaca-trading-api
 version:        0.1.0.0
 synopsis:       Pure typed reads for Alpaca Trading
-description:    Construct nine validated GET requests and decode synthetic or supplied
+description:    Construct validated Trading GET requests, including multi-market clocks, and decode synthetic or supplied
                 final responses. Includes a standalone offline caller. No transport.
 category:       Finance
 homepage:       https://github.com/black-belt-badger/alpaca-trading-api#readme

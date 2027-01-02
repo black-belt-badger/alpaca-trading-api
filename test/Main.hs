@@ -173,7 +173,7 @@ marketClockCases = do
     case decodeResponse req 200 [] (bytes (one (object (replace "timestamp" (String raw) first)))) of
       Success _ [c] -> assert "lossless clock timestamp" (clockTimestampText (clockTime c) == raw)
       _ -> fail "valid RFC 3339 clock rejected"
-  forM_ ["2032-11-26T23:59:60Z","2032-11-30T12:59:60Z","2032-11-26T12:59:00.1.2Z"] $ \raw -> do
+  forM_ ["2016-01-31T23:59:60Z","2016-02-01T00:59:60+01:00","2032-11-26T23:59:60Z","2032-11-30T12:59:60Z","2032-11-26T12:59:00.1.2Z"] $ \raw -> do
     assert "invalid clock query time" (either (== InvalidTime) (const False) (marketClocks [] (Just raw)))
     bad req (one (object (replace "timestamp" (String raw) first)))
   let ambiguous raw = case decodeResponse req 200 [] raw of
