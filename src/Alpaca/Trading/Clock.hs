@@ -1,14 +1,15 @@
 -- | The US v2 session flag and the v3 multi-market clock snapshots.
 module Alpaca.Trading.Clock
-  ( clock, Clock(..), marketClocks, MarketClock(..), Market(..) ) where
+  ( clock, Clock(..), marketClocks, MarketClock(..), Market(..)
+  , ClockTimestamp, clockTimestamp, clockTimestampText ) where
 
 import Data.Aeson (withObject, withText, parseJSON)
 import Data.Char (isAsciiUpper, isDigit)
-import Data.Maybe (isJust)
+import Data.Foldable (traverse_)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Alpaca.Trading.Read (Token, Validation(..))
-import Data.Time (UTCTime)
+import Data.Time (UTCTime(..), addDays, toGregorian, timeToTimeOfDay, TimeOfDay(..))
 import Alpaca.Trading.Internal
 import Alpaca.Trading.Wire
 
@@ -37,31 +38,65 @@ data Market = Market -- ^ Market metadata supplied with a clock.
   , marketBic :: Maybe Text -- ^ Optional eleven-character business identifier code.
   } deriving Eq
 
--- | Clock for one market. Times with explicit offsets are normalized to UTC.
+-- | An RFC 3339 clock timestamp. Equality compares wire spellings.
+-- The original offset, leap-second spelling and fractional digits survive.
+newtype ClockTimestamp = ClockTimestamp
+  { clockTimestampText :: Text -- ^ Exact validated timestamp as returned or supplied.
+  } deriving Eq
+
+-- | Validate an explicitly zoned instant. Leap seconds must fall in the
+-- last UTC minute of a month. This checks placement without a leap-second
+-- announcement table. Any number of fractional digits is accepted.
+clockTimestamp :: Text -> Either Validation ClockTimestamp
+clockTimestamp raw = do
+  let (whole, suffix) = T.splitAt 19 raw
+      leap = T.takeEnd 2 whole == "60"
+      seconds = if leap then T.take 17 whole <> "59" else whole
+      -- The calendar check needs only the integral second. Check the
+      -- fraction's grammar separately and retain its full text in raw.
+      zone = case T.stripPrefix "." suffix of
+        Nothing -> Just suffix
+        Just part -> case T.span isDigit part of
+          (digits, z) | not (T.null digits) -> Just z
+          _ -> Nothing
+      withZone z = case T.uncons z of
+        Just (c, _) | c `elem` ("Zz+-" :: String) -> parseInstant (seconds <> z)
+        _ -> Nothing
+  case zone >>= withZone of
+    Just t | not leap || leapMinute t -> Right (ClockTimestamp raw)
+    _ -> Left InvalidTime
+  where
+    leapMinute (UTCTime day dt) =
+      let TimeOfDay h m _ = timeToTimeOfDay dt
+          (_, _, tomorrow) = toGregorian (addDays 1 day)
+      in h == 23 && m == 59 && tomorrow == 1
+
+-- | Clock for one market. All four timestamps retain their wire precision.
 data MarketClock = MarketClock -- ^ One observation from the ordered clocks array.
   { clockMarket :: Market -- ^ Market described by this entry.
-  , clockTime :: UTCTime -- ^ Observation instant.
+  , clockTime :: ClockTimestamp -- ^ Observation instant.
   , marketDay :: Bool -- ^ Whether the observed date is a market day, including closed phases.
-  , marketOpenNext :: UTCTime -- ^ Next scheduled opening reported by the provider.
-  , marketCloseNext :: UTCTime -- ^ Next scheduled closing, including shortened sessions.
+  , marketOpenNext :: ClockTimestamp -- ^ Next scheduled opening reported by the provider.
+  , marketCloseNext :: ClockTimestamp -- ^ Next scheduled closing, including shortened sessions.
   , marketPhase :: Token -- ^ closed, overnight, pre, core, lunch or post. Future spellings survive.
-  , phaseUntil :: UTCTime -- ^ End of the current phase.
+  , phaseUntil :: ClockTimestamp -- ^ End of the current phase.
   } deriving Eq
 
 -- | Build GET @\/v3\/clock@. An empty list omits the markets filter.
 -- Supply uppercase ASCII alphanumeric market codes in the desired query
 -- order. Unknown well-formed codes are left for the server to resolve.
 -- Omit the observation time to request the current clock, or pass an
--- RFC 3339 timestamp with an explicit zone and at most twelve fractional
+-- RFC 3339 timestamp with an explicit zone and optional fractional
 -- digits. Invalid filters or times fail before a request is built.
 -- A successful response preserves array order and may be empty. Use the
 -- returned market identity rather than assuming input and output positions
--- correspond. A malformed entry fails the response.
+-- correspond. Invalid UTF-8, duplicate object keys (including nested keys),
+-- more than sixteen nested containers or a malformed entry fail the response.
 marketClocks :: [Text] -> Maybe Text -> Either Validation (TradingRead [MarketClock])
 marketClocks markets at = do
   require InvalidFilter (all validCode markets)
-  require InvalidTime (all (isJust . parseInstant) at)
-  pure (Get "/v3/clock" (csv "markets" markets ++ param "time" at) decodeClocks)
+  traverse_ clockTimestamp at
+  pure (UniqueGet "/v3/clock" (csv "markets" markets ++ param "time" at) decodeClocks)
   where
     decodeClocks = withObject "Market clocks" $ \o -> required o "clocks" (array decodeClock)
 
@@ -83,9 +118,11 @@ decodeMarket = withObject "Market" $ \o -> Market
 decodeClock :: Decoder MarketClock
 decodeClock = withObject "Market clock" $ \o -> MarketClock
   <$> required o "market" decodeMarket
-  <*> required o "timestamp" instant
+  <*> required o "timestamp" readTime
   <*> required o "is_market_day" parseJSON
-  <*> required o "next_market_open" instant
-  <*> required o "next_market_close" instant
+  <*> required o "next_market_open" readTime
+  <*> required o "next_market_close" readTime
   <*> required o "phase" (token ["closed", "overnight", "pre", "core", "lunch", "post"])
-  <*> required o "phase_until" instant
+  <*> required o "phase_until" readTime
+  where
+    readTime = withText "clock timestamp" $ either (const (fail "invalid clock timestamp")) pure . clockTimestamp

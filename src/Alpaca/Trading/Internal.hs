@@ -9,4 +9,6 @@ import Data.Text (Text)
 -- | A bodyless GET coupled to its result decoder. Only the public
 -- builders create these values. Inspect parts through ordinary functions.
 type role TradingRead nominal
-data TradingRead a = Get Text [(Text, Text)] (Value -> Parser a)
+data TradingRead a
+  = Get { readPath :: Text, readQuery :: [(Text, Text)], readValue :: Value -> Parser a }
+  | UniqueGet { readPath :: Text, readQuery :: [(Text, Text)], readValue :: Value -> Parser a }

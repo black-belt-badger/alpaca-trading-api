@@ -13,6 +13,7 @@ import Data.Char (isDigit)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Word (Word64)
+import Alpaca.Trading.StrictJSON (decodeUnique)
 import Alpaca.Trading.Internal
 
 -- | Safe reasons for rejecting input before a request exists.
@@ -42,15 +43,15 @@ data Presence a
 
 -- | The constant GET. There is no body.
 method :: TradingRead a -> Text
-method (Get _ _ _) = "GET"
+method _ = "GET"
 
 -- | Absolute path only, with dynamic segments already escaped.
 path :: TradingRead a -> Text
-path (Get p _ _) = p
+path = readPath
 
 -- | Ordered wire pairs. Values already contain escapes and CSV separators.
 query :: TradingRead a -> [(Text, Text)]
-query (Get _ q _) = q
+query = readQuery
 
 -- | Origin-form target ready for inspection. Never escape it a second time.
 target :: TradingRead a -> Text
@@ -93,8 +94,8 @@ instance Show (Outcome a) where
 -- and strict JSON bytes. Never parse an error body. Invalid or conflicting
 -- hints are dropped individually. Callers must bound the input before use.
 decodeResponse :: TradingRead a -> Int -> [(ByteString, ByteString)] -> ByteString -> Outcome a
-decodeResponse (Get _ _ parse) status headers body
-  | status == 200 = case decodeStrict' body >>= parseMaybe parse of
+decodeResponse request status headers body
+  | status == 200 = case parsed >>= parseMaybe (readValue request) of
       Just value -> hints `seq` Success hints value
       Nothing -> reject MalformedSuccess
   | status == 429 = hints `seq` Failure status Throttled hints
@@ -108,6 +109,9 @@ decodeResponse (Get _ _ parse) status headers body
       5 -> ServerFailure
       _ -> UnexpectedStatus
   where
+    parsed = case request of
+      Get{} -> decodeStrict' body
+      UniqueGet{} -> either (const Nothing) Just (decodeUnique body)
     reject reason = Failure status reason (Rates Nothing Nothing Nothing)
     hints = rates headers
 

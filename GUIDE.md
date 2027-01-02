@@ -42,6 +42,10 @@ attempting dispatch. Use a qualified Orders import to avoid Prelude's `until`.
 On main, `Clock.marketClocks ["NYSE", "LSE"] Nothing` requests clock
 snapshots for two markets. Pass `[]` to omit the markets parameter.
 A timestamp such as `Just "2026-11-27T12:45:00-05:00"` selects an instant.
+The returned `ClockTimestamp` preserves the offset and all fractional
+digits, including leap-second spellings. Read `clockTimestampText` to
+recover the validated text. Equality compares spellings. Success decoding
+rejects duplicate object keys and more than sixteen nested containers.
 Match results by market identity. A market day can include a closed phase,
 and a shortened session can close earlier than usual. Preserve an unfamiliar
 phase as unknown. Only synthetic replies were checked for this route.

@@ -1,5 +1,5 @@
 -- | Shared bounds and duplicate-key checking before object projection.
-module Alpaca.Trading.StrictJSON (DecodeError(..), messageBytes, decodeBounded) where
+module Alpaca.Trading.StrictJSON (DecodeError(..), messageBytes, decodeBounded, decodeUnique) where
 
 import Data.Aeson (Value)
 import Data.Aeson.Decoding (toEitherValue)
@@ -20,11 +20,16 @@ messageBytes = 64 * 1024
 decodeBounded :: B.ByteString -> Either DecodeError Value
 decodeBounded bytes
   | B.length bytes > messageBytes = Left MessageTooLarge
-  | otherwise = do
-      input <- either (const (Left InvalidUtf8)) Right (decodeUtf8' bytes)
-      let tokens = textToTokens input
-      checkTokens 0 tokens >>= requireEnd
-      fst <$> either (const (Left MalformedJson)) Right (toEitherValue tokens)
+  | otherwise = decodeUnique bytes
+
+-- Decode a complete JSON document with unique fields and at most sixteen
+-- nested containers. REST transports supply their own response-size budget.
+decodeUnique :: B.ByteString -> Either DecodeError Value
+decodeUnique bytes = do
+  input <- either (const (Left InvalidUtf8)) Right (decodeUtf8' bytes)
+  let tokens = textToTokens input
+  checkTokens 0 tokens >>= requireEnd
+  fst <$> either (const (Left MalformedJson)) Right (toEitherValue tokens)
   where
     requireEnd end
       | T.all (`elem` (" \t\r\n" :: String)) end = Right ()
