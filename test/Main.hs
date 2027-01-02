@@ -156,6 +156,9 @@ marketClockCases = do
   success req (envelope [object first, object (row uk "future-phase")])
     [expected (Market "NYSE" "Synthetic US venue" "America/New_York" (Just "XNYS") (Just "DEMOUS33XXX")) (Known "core")
     ,expected (Market "LSE" "Synthetic UK venue" "Europe/London" Nothing Nothing) (Unknown "future-phase")]
+  forM_ ["closed","overnight","pre","core","lunch","post"] $ \phase ->
+    success req (envelope [object (row uk phase)])
+      [expected (Market "LSE" "Synthetic UK venue" "Europe/London" Nothing Nothing) (Known phase)]
   fields (accepts req . one) (bad req . one) first [] []
   forM_ [("mic",String "NY"),("mic",String "nyse"),("bic",String "INVALID"),("mic",Null),("bic",Null)] $
     \(k,v) -> bad req (checkMarket (replace k v ny))

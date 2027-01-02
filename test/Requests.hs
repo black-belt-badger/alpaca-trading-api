@@ -59,7 +59,7 @@ requests = do
   opaqueQueries
   assetQueries
   orderQueries
-  putStrLn "PASS nine targets, identifiers, filters and pagination"
+  putStrLn "PASS released targets, multi-market clocks, identifiers, filters and pagination"
 
 opaqueQueries :: IO ()
 opaqueQueries = do
