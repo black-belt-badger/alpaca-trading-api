@@ -20,23 +20,26 @@ messageBytes = 64 * 1024
 decodeBounded :: B.ByteString -> Either DecodeError Value
 decodeBounded bytes
   | B.length bytes > messageBytes = Left MessageTooLarge
-  | otherwise = decodeUnique bytes
+  | otherwise = decodeChecked (Just 16) bytes
 
--- Decode a complete JSON document with unique fields and at most sixteen
--- nested containers. REST transports supply their own response-size budget.
+-- REST checks unique keys throughout the document, including unknown fields.
+-- Its caller supplies the body limit. The stream-specific budget is separate.
 decodeUnique :: B.ByteString -> Either DecodeError Value
-decodeUnique bytes = do
+decodeUnique = decodeChecked Nothing
+
+decodeChecked :: Maybe Int -> B.ByteString -> Either DecodeError Value
+decodeChecked budget bytes = do
   input <- either (const (Left InvalidUtf8)) Right (decodeUtf8' bytes)
   let tokens = textToTokens input
-  checkTokens 0 tokens >>= requireEnd
+  checkTokens budget tokens >>= requireEnd
   fst <$> either (const (Left MalformedJson)) Right (toEitherValue tokens)
   where
     requireEnd end
       | T.all (`elem` (" \t\r\n" :: String)) end = Right ()
       | otherwise = Left MalformedJson
 
-checkTokens :: Int -> Tokens k e -> Either DecodeError k
-checkTokens depth tokens = case tokens of
+checkTokens :: Maybe Int -> Tokens k e -> Either DecodeError k
+checkTokens remaining tokens = case tokens of
   TkLit _ next -> Right next
   TkText _ next -> Right next
   TkNumber _ next -> Right next
@@ -44,12 +47,13 @@ checkTokens depth tokens = case tokens of
   TkArrayOpen xs -> enter >> items xs
   TkRecordOpen xs -> enter >> pairs Set.empty xs
   where
-    enter = if depth < 16 then Right () else Left JsonTooDeep
+    enter = if remaining == Just 0 then Left JsonTooDeep else Right ()
+    childBudget = subtract 1 <$> remaining
     items (TkArrayEnd next) = Right next
-    items (TkItem item) = checkTokens (depth + 1) item >>= items
+    items (TkItem item) = checkTokens childBudget item >>= items
     items (TkArrayErr _) = Left MalformedJson
     pairs _ (TkRecordEnd next) = Right next
     pairs keys (TkPair key value)
       | Set.member key keys = Left DuplicateKey
-      | otherwise = checkTokens (depth + 1) value >>= pairs (Set.insert key keys)
+      | otherwise = checkTokens childBudget value >>= pairs (Set.insert key keys)
     pairs _ (TkRecordErr _) = Left MalformedJson

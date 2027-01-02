@@ -46,7 +46,8 @@ The returned `ClockTimestamp` preserves the offset and all fractional
 digits. Only announced positive leap seconds in the pinned IANA table
 are accepted. Future insertions require an update. Read `clockTimestampText` to
 recover the validated text. Equality compares spellings. Success decoding
-rejects duplicate object keys and more than sixteen nested containers.
+rejects duplicate object keys throughout the document. Extra fields can
+contain nested metadata. The transport must bound the response size.
 Match results by market identity. A market day can include a closed phase,
 and a shortened session can close earlier than usual. Preserve an unfamiliar
 phase as unknown. Only synthetic replies were checked for this route.

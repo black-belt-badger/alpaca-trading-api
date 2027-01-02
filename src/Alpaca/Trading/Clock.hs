@@ -101,8 +101,8 @@ data MarketClock = MarketClock -- ^ One observation from the ordered clocks arra
 -- digits. Invalid filters or times fail before a request is built.
 -- A successful response preserves array order and may be empty. Use the
 -- returned market identity rather than assuming input and output positions
--- correspond. Invalid UTF-8, duplicate object keys (including nested keys),
--- more than sixteen nested containers or a malformed entry fail the response.
+-- correspond. Extra fields are ignored after JSON validation. Invalid UTF-8,
+-- duplicate object keys (including nested keys) or a malformed entry fail the response.
 marketClocks :: [Text] -> Maybe Text -> Either Validation (TradingRead [MarketClock])
 marketClocks markets at = do
   require InvalidFilter (all validCode markets)
