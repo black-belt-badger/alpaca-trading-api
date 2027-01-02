@@ -62,8 +62,8 @@ checkDocs checker out root = do
       signatures = [entry | line <- hoogle, Just entry <- [readSignature line]]
       expected = Map.fromList signatures
   require (sort modules == publicModules) (root ++ ": wrong Hoogle modules")
-  require (length signatures == 268 && Map.size expected == 268)
-    (root ++ ": expected 268 distinct Hoogle signatures")
+  require (length signatures == 281 && Map.size expected == 281)
+    (root ++ ": expected 281 distinct Hoogle signatures")
   withTempDirectory out "doc-links-" $ \stage -> do
     -- Check the packaged pages in a separate tree. The raw Haddock outputs
     -- link to the source license, so stage that file beside the guides.
@@ -84,7 +84,7 @@ checkDocs checker out root = do
   TextIO.writeFile (out </> "Signatures.hs") (Text.unlines (imports ++ written))
   withCurrentDirectory out $
     callProcess "ghc" (compilerArgs out ++ ["-fno-code", "Signatures.hs"])
-  putStrLn ("PASS 268 signatures and public anchors in " ++ root)
+  putStrLn ("PASS 281 signatures and public anchors in " ++ root)
 
 readSignature :: Text.Text -> Maybe (Text.Text, Text.Text)
 readSignature line = do

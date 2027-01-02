@@ -1,6 +1,7 @@
 # alpaca-trading-api
 
-Haskell 0.1.0.0 for nine read-only Trading operations.
+The Hackage 0.1.0.0 release provides nine read-only Trading operations.
+On main, the pure `marketClocks` builder also supports the v3 multi-market clock with offline fixtures.
 A builder binds an origin-form GET target to a response projection.
 Supply final response bytes yourself. Nothing here contacts a service,
 selects an origin, looks up credentials or submits an order.

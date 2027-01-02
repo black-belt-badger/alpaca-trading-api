@@ -132,6 +132,40 @@ clockCases = do
         ,"2032-02-29T00:00:00.Z","2032-02-29T00:00:00.1234567890123Z","2032-02-29T00:00:00Z "] $
     \t -> bad clock (object (("timestamp",String t):rest))
 
+marketClockCases :: IO ()
+marketClockCases = do
+  req <- build (marketClocks ["NYSE","LSE"] Nothing)
+  let venue code label zone = ["acronym" .= String code, "name" .= String label, "timezone" .= String zone]
+      ny = venue "NYSE" "Synthetic US venue" "America/New_York"
+      uk = venue "LSE" "Synthetic UK venue" "Europe/London"
+      close = String "2032-11-26T13:00:00-05:00"
+      open = String "2032-11-29T09:30:00-05:00"
+      observation = String "2032-11-26T12:59:00-05:00"
+      row m phase = ["market" .= object m, "timestamp" .= observation, "is_market_day" .= True
+                    ,"phase" .= String phase, "phase_until" .= close
+                    ,"next_market_open" .= open, "next_market_close" .= close]
+      envelope xs = object ["clocks" .= xs]
+      expected m phase = MarketClock m (read "2032-11-26 17:59:00 UTC") True
+        (read "2032-11-29 14:30:00 UTC") (read "2032-11-26 18:00:00 UTC")
+        phase (read "2032-11-26 18:00:00 UTC")
+      routing = ["mic" .= String "XNYS", "bic" .= String "DEMOUS33XXX"]
+      first = row (ny ++ routing) "core"
+      checkMarket m = envelope [object (replace "market" (object m) first)]
+      one o = envelope [o]
+  success req (envelope ([] :: [Value])) []
+  success req (envelope [object first, object (row uk "future-phase")])
+    [expected (Market "NYSE" "Synthetic US venue" "America/New_York" (Just "XNYS") (Just "DEMOUS33XXX")) (Known "core")
+    ,expected (Market "LSE" "Synthetic UK venue" "Europe/London" Nothing Nothing) (Unknown "future-phase")]
+  fields (accepts req . one) (bad req . one) first [] []
+  forM_ [("mic",String "NY"),("mic",String "nyse"),("bic",String "INVALID"),("mic",Null),("bic",Null)] $
+    \(k,v) -> bad req (checkMarket (replace k v ny))
+  forM_ ny $ \(key,_) -> bad req (checkMarket (filter ((/=key) . fst) ny))
+  bad req (object [])
+  bad req (object ["clocks" .= Null])
+  bad req (arrayOf [object first])
+  bad req (envelope [object first, object (replace "phase_until" (String "tomorrow") first)])
+  statuses req
+
 replace :: Key -> Value -> Fields -> Fields
 replace k v xs = (k,v) : filter ((/= k) . fst) xs
 
@@ -300,6 +334,7 @@ main = do
   requests
   accountCases
   clockCases
+  marketClockCases
   assetCases
   positionCases
   orderCases

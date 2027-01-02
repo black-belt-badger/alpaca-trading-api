@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Add the pure multi-market v3 clock request and response types.
+
 Track one price replacement and reconcile cancellation against REST snapshots.
 
 Add a pure regular-hours equity limit buy contract and matching response checks.

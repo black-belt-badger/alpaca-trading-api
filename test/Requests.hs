@@ -29,6 +29,16 @@ requests :: IO ()
 requests = do
   expect "/v2/account" (Right account)
   expect "/v2/clock" (Right clock)
+  expect "/v3/clock" (marketClocks [] Nothing)
+  expect "/v3/clock?markets=NYSE,LSE" (marketClocks ["NYSE","LSE"] Nothing)
+  expect "/v3/clock?time=2032-03-01T10%3A15%3A00Z" (marketClocks [] (Just "2032-03-01T10:15:00Z"))
+  expect "/v3/clock?markets=XNAS&time=2032-03-01T10%3A15%3A00%2B01%3A00"
+    (marketClocks ["XNAS"] (Just "2032-03-01T10:15:00+01:00"))
+  forM_ ["", "NYSE,LSE", "a", "X Y", "A&B", "é", "A/"] $ \code ->
+    refuse InvalidFilter (marketClocks [code] Nothing)
+  forM_ ["", "2032-02-31T12:00:00Z", "2032-02-01T12:00:00"] $ \t ->
+    refuse InvalidTime (marketClocks [] (Just t))
+
   expect "/v2/positions" (Right positions)
   let uid = "01234567-89Ab-cdef-0123-456789abcdef"
   forM_ [("A","A"), ("q.R-Z_1","q.R-Z_1"), ("ZZ/yy","ZZ%2Fyy"),(uid,uid)] $ \(raw,key) -> do

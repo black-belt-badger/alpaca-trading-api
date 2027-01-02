@@ -1,4 +1,4 @@
-# Using the nine reads
+# Using Trading reads
 
 [Overview](README.md) · [Synthetic provenance](FIXTURES.md) · [Changes](CHANGELOG.md)
 
@@ -30,6 +30,7 @@ attempting dispatch. Use a qualified Orders import to avoid Prelude's `until`.
 |---|---|---|
 | Account.account | `/v2/account` | Account |
 | Clock.clock | `/v2/clock` | Clock |
+| Clock.marketClocks | `/v3/clock` | [MarketClock] (unreleased) |
 | Assets.assets | `/v2/assets` | [Asset] |
 | Assets.asset | `/v2/assets/{symbol_or_asset_id}` | Asset |
 | Positions.positions | `/v2/positions` | [Position] |
@@ -37,6 +38,13 @@ attempting dispatch. Use a qualified Orders import to avoid Prelude's `until`.
 | Orders.orders | `/v2/orders` | [Order] |
 | Orders.order | `/v2/orders/{order_id}` | Order |
 | Orders.orderByClientId | `/v2/orders:by_client_order_id` | Order |
+
+On main, `Clock.marketClocks ["NYSE", "LSE"] Nothing` requests clock
+snapshots for two markets. Pass `[]` to omit the markets parameter.
+A timestamp such as `Just "2026-11-27T12:45:00-05:00"` selects an instant.
+Match results by market identity. A market day can include a closed phase,
+and a shortened session can close earlier than usual. Preserve an unfamiliar
+phase as unknown. Only synthetic replies were checked for this route.
 
 `Read.method` returns GET. `Read.path` and `Read.query` are encoded parts.
 `Read.target` includes any query. Never re-encode or log these values.
@@ -258,6 +266,8 @@ bash scripts/check-python.sh "$BASE" "$OUT/cabal/$archive" "$OUT/stack/$archive"
 
 ## US Trading coverage on 31 December 2026
 
+Updated 2 January 2027 for the offline v3 clock contract.
+
 This inventory follows the Trading section of the [US reference](https://docs.alpaca.markets/us/llms.txt).
 Each method links to its schema. The 58 HTTP operations include one SSE
 subscription. The Trading WebSocket is counted separately. A listed paper
@@ -271,6 +281,7 @@ successful call are separate questions.
 - **Permission** names the action or product prerequisite. Use paper
   credentials and check account restrictions, approval level and instrument
   eligibility before assuming access. No account was queried for this audit.
+- The v3 clock row records a pure GET and synthetic response tests. Transport and provider verification are separate.
 - **Code** distinguishes a typed GET and Client dispatch (read), pure
   lifecycle evidence types with test-only commands (model), and a gap (none).
 - **Replay** identifies the unchanged installed caller (nine), scripted
@@ -320,7 +331,7 @@ successful call are separate questions.
 | [GET `/v2/calendar`](https://docs.alpaca.markets/us/reference/legacycalendar.md) | listed | market hours | none | none | — | — |
 | [GET `/v2/clock`](https://docs.alpaca.markets/us/reference/legacyclock.md) | yes | market hours | read | nine | pass | 0.1.0.0 |
 | [GET `/v3/calendar/{market}`](https://docs.alpaca.markets/us/reference/calendar-2.md) | listed | market hours | none | none | — | — |
-| [GET `/v3/clock`](https://docs.alpaca.markets/us/reference/clock-1.md) | listed | market hours | none | none | — | — |
+| [GET `/v3/clock`](https://docs.alpaca.markets/us/reference/clock-1.md) | listed | market hours | pure GET | synthetic clocks | — | — |
 | [GET `/v2/wallets`](https://docs.alpaca.markets/us/reference/listcryptofundingwallets.md) | listed | crypto funding | none | none | — | — |
 | [GET `/v2/wallets/transfers`](https://docs.alpaca.markets/us/reference/listcryptofundingtransfers.md) | listed | crypto funding | none | none | — | — |
 | [GET `/v2/wallets/transfers/{transfer_id}`](https://docs.alpaca.markets/us/reference/getcryptofundingtransfer.md) | listed | crypto funding | none | none | — | — |
@@ -460,7 +471,7 @@ route above needs its own implementation and access check.
 1. Complete one equity day limit workflow. Check a lost submission reply
    by client ID, replacement and cancellation races, then confirm the final
    order through REST. A snapshot cannot recreate missed individual fills.
-2. Extend reads to portfolio, activities, calendar, multi-market clock,
+2. Extend reads to portfolio, activities, calendar,
    settings, watchlists and option contracts. Track watchlist and settings
    writes, bulk actions, position closes and options instructions separately.
 3. Leave locates outside paper scope. Use Market Data for the successor
