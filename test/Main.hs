@@ -5,6 +5,7 @@ import Control.Monad (forM_, unless)
 import Data.Aeson (Key, Value(..), object, encode, (.=))
 import GHC.Exts (fromList)
 import qualified Data.ByteString as B
+import qualified Data.ByteString.Char8 as Char8
 import qualified Data.ByteString.Lazy as L
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -182,7 +183,7 @@ marketClockCases = do
   ambiguous "{\"clocks\":[],\"clocks\":[null]}"
   ambiguous "{\"clocks\":[null],\"clocks\":[]}"
   ambiguous "{\"extra\":{\"a\":1,\"a\":2},\"clocks\":[]}"
-  let nested content = "{\"clocks\":[],\"extra\":" <> B.replicate 24 '[' <> content <> B.replicate 24 ']' <> "}"
+  let nested content = "{\"clocks\":[],\"extra\":" <> Char8.replicate 24 '[' <> content <> Char8.replicate 24 ']' <> "}"
   assert "deep extension allowed" (decodeResponse req 200 [] (nested "null") == Success emptyRates [])
   ambiguous (nested "{\"a\":1,\"a\":2}")
 
