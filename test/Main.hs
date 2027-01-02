@@ -183,9 +183,9 @@ marketClockCases = do
   ambiguous "{\"clocks\":[],\"clocks\":[null]}"
   ambiguous "{\"clocks\":[null],\"clocks\":[]}"
   ambiguous "{\"extra\":{\"a\":1,\"a\":2},\"clocks\":[]}"
-  let nested content = "{\"clocks\":[],\"extra\":" <> Char8.replicate 24 '[' <> content <> Char8.replicate 24 ']' <> "}"
-  assert "deep extension allowed" (decodeResponse req 200 [] (nested "null") == Success emptyRates [])
-  ambiguous (nested "{\"a\":1,\"a\":2}")
+  let deepMetadata content = "{\"clocks\":[],\"extra\":" <> Char8.replicate 24 '[' <> content <> Char8.replicate 24 ']' <> "}"
+  assert "deep extension allowed" (decodeResponse req 200 [] (deepMetadata "null") == Success emptyRates [])
+  ambiguous (deepMetadata "{\"a\":1,\"a\":2}")
 
   statuses req
 
